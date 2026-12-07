@@ -206,6 +206,7 @@ ipcMain.handle('create-project', (e, root, name) => {
 })
 
 ipcMain.handle('app-config', () => loadConfig())
+ipcMain.on('relaunch', () => { app.relaunch(); app.quit() }) // language switch; will-quit kills the ptys
 
 // ---------- first-run setup: no config.json yet → the renderer shows the setup screen ----------
 ipcMain.handle('needs-setup', () => !fs.existsSync(CONFIG_FILE))

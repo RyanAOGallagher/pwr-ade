@@ -26,7 +26,6 @@ const lucide = (name, size = 13) => {
 const tabbar = document.getElementById('tabbar')
 const terms = document.getElementById('terms')
 const projlist = document.getElementById('projlist')
-const divider = document.getElementById('divider')
 
 const tabs = new Map() // id -> { kind, term, fit, holder, tabEl, dot, title, dead, pinned, status }
 let nextId = 1
@@ -34,6 +33,49 @@ let hubId = null // tab id of the pinned hub tab
 const hubBtn = document.getElementById('hubbtn') // big sidebar Hub button, same as clicking the tab
 let harness = 'claude'
 let harnessRow = null // sidebar footer pill: Claude/Crush/Antigravity picker
+// language: English (default) or Korean, picked in the settings menu; applied at launch (switching restarts the app).
+// Keys are the English text; {name} placeholders are filled from vars. A missing key falls back to English.
+const LANG_KEY = 'hub.lang'
+const LANGS = [['en', 'English'], ['ko', '한국어']]
+const LANG = (() => { try { return localStorage.getItem(LANG_KEY) === 'ko' ? 'ko' : 'en' } catch { return 'en' } })()
+document.documentElement.lang = LANG
+const KO = {
+  'Hub': '허브', 'New': '새로 만들기', 'Settings': '설정', 'Theme': '테마', 'Language': '언어', 'CLI': 'CLI',
+  'Liquid glass': '리퀴드 글래스', 'Pocari': '포카리', 'Dark (original)': '다크 (기본)',
+  'Search projects': '프로젝트 검색', 'Jump to a project or hub…': '프로젝트나 허브로 이동…', 'No match': '결과 없음',
+  'New session': '새 세션', 'New terminal': '새 터미널', 'Browser': '브라우저', 'Resume last session': '마지막 세션 이어하기',
+  'New terminal or browser tab': '새 터미널 또는 브라우저 탭', 'New session here': '여기서 새 세션', 'Open plain terminal here': '여기서 터미널 열기',
+  'Open plain terminal in {dir}': '{dir}에서 터미널 열기', 'New project in {dir}': '{dir}에 새 프로젝트', 'New project name': '새 프로젝트 이름',
+  'New and resumed sessions run {cli}. Click to switch CLI. Running tabs keep their own CLI.': '새 세션과 이어하는 세션은 {cli}로 실행됩니다. 클릭해서 CLI를 바꾸세요. 실행 중인 탭은 그대로 유지됩니다.',
+  'Brief': '브리프', 'Files': '파일', 'No brief yet. Ask the Hub to create one.': '아직 브리프가 없습니다. 허브에게 만들어 달라고 하세요.',
+  'Empty folder': '빈 폴더', 'Open in Finder': 'Finder에서 열기', 'Set a run command': '실행 명령 설정',
+  'Run: {cmd}\nRight-click to change': '실행: {cmd}\n오른쪽 클릭으로 변경', 'Run command, e.g. npm run dev': '실행 명령 (예: npm run dev)',
+  'Terminal name': '터미널 이름', 'Unsaved · ⌘S': '저장 안 됨 · ⌘S', 'Save failed: {err}': '저장 실패: {err}', 'Close {name} without saving?': '{name}을(를) 저장하지 않고 닫을까요?',
+  'Bookmarks': '북마크', 'Bookmark current page': '현재 페이지 북마크', 'Running on localhost': 'localhost에서 실행 중', 'Nothing listening on localhost': 'localhost에서 실행 중인 서버 없음',
+  'localhost:3000 or any url, Enter to go': 'localhost:3000 또는 URL 입력 후 Enter', 'link copied': '링크 복사됨', 'sharing stopped': '공유 중지됨',
+  'Calendar': '캘린더', 'Close (Esc)': '닫기 (Esc)', 'Calendar: hub *timeline.md files + brief **Deadline:** lines': '캘린더: 허브의 *timeline.md 파일과 브리프의 **Deadline:** 줄',
+  'Work mode: show only tabs and projects from the Work group': '업무 모드: Work 그룹의 탭과 프로젝트만 표시',
+  'Single pane': '단일 화면', 'Side by side': '좌우 분할', 'Top / bottom': '상하 분할',
+  '{mode}: click for {next}. Drag a tab onto a pane to add it next to that one.': '{mode}: 클릭하면 {next}. 탭을 화면 위로 끌어 놓으면 그 옆에 추가됩니다.',
+  'Click here, then pick a tab': '여기를 클릭한 뒤 탭을 고르세요',
+  'click the Hub tab to start a new one': '허브 탭을 클릭하면 새로 시작합니다', 'close the tab or open a new one': '탭을 닫거나 새로 여세요', 'session ended': '세션 종료',
+  'Welcome to PWR-ADE': 'PWR-ADE에 오신 것을 환영합니다',
+  'Pick the folders that hold your projects. Each folder inside them shows up as a project. Give each one a name for the sidebar.': '프로젝트가 들어 있는 폴더를 고르세요. 그 안의 각 폴더가 프로젝트로 표시됩니다. 사이드바에 보일 이름도 정하세요.',
+  '+ Add another folder': '+ 폴더 추가', 'Agent CLI': '에이전트 CLI', 'Notifications': '알림',
+  'Notify me when a Claude Code session needs me': 'Claude Code 세션이 나를 필요로 할 때 알림 받기',
+  'Adds two hooks to ~/.claude/settings.json (a backup is kept). Needs jq:': '~/.claude/settings.json에 훅 두 개를 추가합니다 (백업 보관). jq 필요:',
+  'Start': '시작', 'Name': '이름', 'No folder picked': '선택한 폴더 없음', 'Choose…': '선택…', 'Remove': '삭제',
+  'The Hub keeps its briefs and logs in {dir}': '허브는 브리프와 로그를 {dir}에 보관합니다', 'Pick at least one folder': '폴더를 하나 이상 고르세요',
+  'Switch language to {lang}? The app restarts and open sessions close (you can resume them).': '언어를 {lang}(으)로 바꿀까요? 앱이 다시 시작되고 열린 세션은 닫힙니다 (이어서 열 수 있습니다).'
+}
+const tr = (text, vars = {}) => ((LANG === 'ko' && KO[text]) || text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m))
+function setLang(next) {
+  if (next === LANG) return
+  if (!confirm(tr('Switch language to {lang}? The app restarts and open sessions close (you can resume them).', { lang: LANGS.find(l => l[0] === next)[1] }))) return
+  try { localStorage.setItem(LANG_KEY, next) } catch {}
+  ipcRenderer.send('relaunch')
+}
+
 // theme: 'glass' (default), 'pocari' or 'classic' (the original flat dark look), picked in the sidebar's settings menu
 const THEME_KEY = 'hub.theme'
 const THEMES = [['glass', 'Liquid glass'], ['pocari', 'Pocari'], ['classic', 'Dark (original)']]
@@ -64,7 +106,7 @@ function paintHarnessRow() {
   if (appNameEl) appNameEl.innerHTML = 'PWR<span>-ADE</span>'
   if (!harnessRow) return
   harnessRow.innerHTML = lucide((HARNESSES[harness] || HARNESSES.claude).icon, 13) + harnessName()
-  harnessRow.title = `New and resumed sessions run ${harnessName()} — click to switch CLI. Running tabs keep their own CLI.`
+  harnessRow.title = tr('New and resumed sessions run {cli}. Click to switch CLI. Running tabs keep their own CLI.', { cli: harnessName() })
 }
 
 async function setHarness(next) {
@@ -77,31 +119,27 @@ async function setHarness(next) {
 // Tabs live as absolutely-positioned holders inside #terms; panes are pure
 // geometry (never reparent holders — a moved <webview> reloads its page).
 
-let split = null // null | 'row' (side by side) | 'col' (top/bottom)
-let ratio = 0.5
-let paneTab = [null, null] // tabId shown in each pane (pane 1 unused when !split)
+let dir = 'row' // 'row': panes side by side (columns) | 'col': stacked
+let paneTab = [null] // tab id shown in each pane, 1-4 panes; null = empty pane waiting for a tab
+let sizes = [1] // each pane's share of #terms, sums to 1
 let focusedPane = 0
 let mru = [] // most-recently-shown tab ids
+const split = () => paneTab.length > 1
+const equal = n => Array(n).fill(1 / n)
 
 const pct = f => (f * 100).toFixed(2) + '%'
 
 function rectFor(pane) {
-  if (!split) return { left: '0', top: '0', width: '100%', height: '100%' }
-  if (split === 'row') {
-    return pane === 0
-      ? { left: '0', top: '0', width: pct(ratio), height: '100%' }
-      : { left: pct(ratio), top: '0', width: pct(1 - ratio), height: '100%' }
-  }
-  return pane === 0
-    ? { left: '0', top: '0', width: '100%', height: pct(ratio) }
-    : { left: '0', top: pct(ratio), width: '100%', height: pct(1 - ratio) }
+  const start = pct(sizes.slice(0, pane).reduce((a, b) => a + b, 0)), size = pct(sizes[pane])
+  return dir === 'row'
+    ? { left: start, top: '0', width: size, height: '100%' }
+    : { left: '0', top: start, width: '100%', height: size }
 }
 
-function visiblePaneOf(id) {
-  const i = paneTab.indexOf(id)
-  return i === 1 && !split ? -1 : i
-}
+function visiblePaneOf(id) { return paneTab.indexOf(id) }
 
+// dividers between panes and placeholders for empty panes are rebuilt on every layout
+let paneDecor = []
 function applyLayout() {
   for (const [id, t] of tabs) {
     const pane = visiblePaneOf(id)
@@ -115,37 +153,43 @@ function applyLayout() {
       display: t.kind === 'term' ? 'block' : 'flex',
       left: r.left, top: r.top, width: r.width, height: r.height
     })
-    t.holder.classList.toggle('holder-focused', !!split && pane === focusedPane)
+    t.holder.classList.toggle('holder-focused', split() && pane === focusedPane)
     t.tabEl.classList.add('active')
     if (t.kind === 'term') requestAnimationFrame(() => t.fit.fit())
     if (t.cm) requestAnimationFrame(() => t.cm.refresh()) // CodeMirror measures wrong while hidden
   }
-  if (split) {
-    divider.style.display = 'block'
-    divider.className = split
-    if (split === 'row') { divider.style.left = pct(ratio); divider.style.top = '0' }
-    else { divider.style.top = pct(ratio); divider.style.left = '0' }
-  } else {
-    divider.style.display = 'none'
-  }
-  const mode = split || 'single'
-  splitBtn.innerHTML = lucide(SPLIT_ICON[mode], 14)
-  splitBtn.title = `${SPLIT_TIP[mode]} — click for ${SPLIT_TIP[SPLIT_NEXT[mode]].toLowerCase()}`
-  splitBtn.classList.toggle('on', !!split)
+  document.body.classList.toggle('splitrow', split() && dir === 'row') // search box shrinks to its icon, to leave the last column room
+  placeTabs()
+  for (const el of paneDecor) el.remove()
+  paneDecor = []
+  paneTab.forEach((id, pane) => {
+    if (id == null && split()) { // empty pane: click it, then pick a tab
+      const el = Object.assign(document.createElement('div'), { className: 'emptypane' + (pane === focusedPane ? ' holder-focused' : ''), textContent: tr('Click here, then pick a tab') })
+      Object.assign(el.style, rectFor(pane))
+      el.onmousedown = () => { focusedPane = pane; applyLayout() }
+      terms.appendChild(el); paneDecor.push(el)
+    }
+    if (pane === 0) return
+    const d = Object.assign(document.createElement('div'), { className: 'divider ' + dir })
+    const at = pct(sizes.slice(0, pane).reduce((a, b) => a + b, 0))
+    if (dir === 'row') d.style.left = at; else d.style.top = at
+    d.onmousedown = e => dragDivider(e, pane)
+    terms.appendChild(d); paneDecor.push(d)
+  })
+  const mode = layoutMode()
+  splitBtn.innerHTML = lucide(splitIcon(), 14)
+  splitBtn.title = tr('{mode}: click for {next}. Drag a tab onto a pane to add it next to that one.', { mode: SPLIT_TIP[mode], next: SPLIT_TIP[SPLIT_NEXT[mode]].toLowerCase() })
+  splitBtn.classList.toggle('on', split())
   syncSidebar()
 }
 
 function showInPane(pane, id) {
   const t = tabs.get(id)
   if (!t) return
-  if (!split) pane = 0
-  const otherPane = 1 - pane
-  if (split && paneTab[otherPane] === id) {
-    focusedPane = otherPane // already visible there — just focus it
-  } else {
-    paneTab[pane] = id
-    focusedPane = pane
-  }
+  pane = Math.min(pane, paneTab.length - 1)
+  const shown = paneTab.indexOf(id)
+  if (shown !== -1) focusedPane = shown // already visible: just focus it
+  else { paneTab[pane] = id; focusedPane = pane; t.pane = pane }
   mru = [id, ...mru.filter(x => x !== id)]
   if (t.status === 'done') setStatus(id, null) // seen it
   applyLayout()
@@ -153,34 +197,51 @@ function showInPane(pane, id) {
   if (t.cm) t.cm.focus()
 }
 
-function activate(id) { showInPane(focusedPane, id) }
+// a tab opens in the pane it belongs to (the focused one if it has none yet)
+function activate(id) {
+  const p = tabs.get(id)?.pane
+  showInPane(p != null && p < paneTab.length ? p : focusedPane, id)
+}
+// pane `k` was removed: its tabs join the pane before it, later panes shift down
+function dropPaneOwners(k) {
+  for (const t of tabs.values()) if (t.pane != null && t.pane >= k) t.pane = Math.max(0, t.pane - 1)
+}
 
-function setSplit(mode) {
-  if (mode === 'single') {
-    if (split) paneTab = [paneTab[focusedPane] ?? paneTab[0], null]
-    split = null
-    focusedPane = 0
-  } else {
-    const enabling = !split
-    split = mode
-    if (enabling) {
-      // fill the second pane with the most recent other tab, if any
-      if (paneTab[1] == null) {
-        paneTab[1] = mru.find(x => tabs.has(x) && x !== paneTab[0]) ?? null
-      }
-    }
-  }
+// n panes side by side ('row') or stacked ('col'); keeps the focused tab visible, fills new panes from recent tabs
+function setLayout(d, n) {
+  const keep = paneTab[focusedPane] ?? paneTab.find(x => x != null) ?? null
+  const next = paneTab.slice(0, n)
+  if (keep != null && !next.includes(keep)) next[n - 1] = keep
+  while (next.length < n) next.push(mru.find(x => tabs.has(x) && !tabs.get(x).modeHidden && !next.includes(x)) ?? null)
+  dir = d; paneTab = next; sizes = equal(n)
+  for (const t of tabs.values()) if (t.pane != null && t.pane >= n) t.pane = n - 1
+  paneTab.forEach((id, k) => { if (id != null) tabs.get(id).pane = k })
+  focusedPane = Math.max(0, paneTab.indexOf(keep))
   applyLayout()
 }
 
-// divider dragging (suspend pointer events so the webview doesn't eat the drag)
-divider.addEventListener('mousedown', e => {
+// after tabs close or hide: refill panes from recent tabs; panes left empty collapse
+function refillPanes(ok = id => tabs.has(id)) {
+  paneTab = paneTab.map(id => ok(id) ? id : null)
+  const free = x => ok(x) && !paneTab.includes(x)
+  for (let i = 0; i < paneTab.length; i++) paneTab[i] ??= mru.find(x => free(x) && tabs.get(x).pane === i) ?? null
+  for (let i = paneTab.length - 1; i >= 0 && paneTab.length > 1; i--) {
+    if (paneTab[i] == null) { paneTab.splice(i, 1); dropPaneOwners(i); sizes = equal(paneTab.length) }
+  }
+  if (paneTab[0] == null) paneTab[0] = mru.find(free) ?? null
+  focusedPane = Math.min(focusedPane, paneTab.length - 1)
+}
+
+// drag the divider before `pane`: resizes it and the pane before it (pointer events off so a webview doesn't eat the drag)
+function dragDivider(e, pane) {
   e.preventDefault()
   for (const t of tabs.values()) t.holder.style.pointerEvents = 'none'
+  const start = sizes.slice(0, pane - 1).reduce((a, b) => a + b, 0), both = sizes[pane - 1] + sizes[pane], min = 0.08
   const move = ev => {
     const r = terms.getBoundingClientRect()
-    ratio = split === 'row' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height
-    ratio = Math.min(0.85, Math.max(0.15, ratio))
+    const at = dir === 'row' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height
+    sizes[pane - 1] = Math.min(both - min, Math.max(min, at - start))
+    sizes[pane] = both - sizes[pane - 1]
     applyLayout()
   }
   const up = () => {
@@ -190,15 +251,73 @@ divider.addEventListener('mousedown', e => {
   }
   window.addEventListener('mousemove', move)
   window.addEventListener('mouseup', up)
-})
+}
 
-// split button (in the toolbar capsule): cycles single → side by side → top/bottom
+// split button (in the toolbar capsule): cycles single → side by side → top/bottom (dragging a tab adds more panes)
+const layoutMode = () => split() ? dir : 'single'
 const SPLIT_NEXT = { single: 'row', row: 'col', col: 'single' }
-const SPLIT_ICON = { single: 'square', row: 'columns-2', col: 'rows-2' }
-const SPLIT_TIP = { single: 'Single pane', row: 'Split side by side', col: 'Split top / bottom' }
+const SPLIT_TIP = { single: tr('Single pane'), row: tr('Side by side'), col: tr('Top / bottom') }
+const splitIcon = () => split() ? (dir === 'row' ? 'columns-' : 'rows-') + paneTab.length : 'square'
 const splitBtn = document.createElement('span')
 splitBtn.className = 'sbtn'
-splitBtn.onclick = () => setSplit(SPLIT_NEXT[split || 'single'])
+splitBtn.onclick = () => {
+  const next = SPLIT_NEXT[layoutMode()]
+  if (next === 'single') return setLayout('row', 1)
+  if (split()) { dir = next; return applyLayout() } // flip the direction, keep every pane
+  setLayout(next, 2)
+}
+
+// ---------- drag a tab onto the content area: in side-by-side / top-bottom mode it opens as a new pane
+// right after the pane it's dropped on (up to 4, equal sizes); in single mode, or when full, it shows in that
+// pane. An overlay takes the drag so terminals/webviews don't.
+const MAX_PANES = 4
+let dragTabId = null
+const dropEl = Object.assign(document.createElement('div'), { className: 'dropzone' })
+const dropHint = Object.assign(document.createElement('div'), { className: 'drophint' })
+dropEl.append(dropHint)
+terms.appendChild(dropEl)
+function startTabDrag(id) { dragTabId = id; dropEl.style.display = 'block' }
+function endTabDrag() { dragTabId = null; dropEl.style.display = 'none'; dropHint.style.display = 'none' }
+function paneAt(x, y) {
+  if (!split()) return 0
+  const r = terms.getBoundingClientRect()
+  const at = dir === 'row' ? (x - r.left) / r.width : (y - r.top) / r.height
+  let start = 0, pane = 0
+  while (pane < paneTab.length - 1 && at > start + sizes[pane]) start += sizes[pane++]
+  return pane
+}
+const addsPane = id => split() && paneTab.length < MAX_PANES && !paneTab.includes(id)
+dropEl.addEventListener('dragover', e => {
+  if (dragTabId == null) return
+  e.preventDefault()
+  const pane = paneAt(e.clientX, e.clientY)
+  Object.assign(dropHint.style, rectFor(pane), { display: 'block' })
+  dropHint.classList.toggle('adds', addsPane(dragTabId)) // a bar on the pane's far edge: "goes next to this"
+  dropHint.classList.toggle('col', dir === 'col')
+})
+dropEl.addEventListener('drop', e => {
+  e.preventDefault()
+  const id = dragTabId
+  endTabDrag()
+  if (id == null || !tabs.has(id)) return
+  const pane = paneAt(e.clientX, e.clientY)
+  if (addsPane(id)) {
+    for (const t of tabs.values()) if (t.pane != null && t.pane > pane) t.pane++
+    paneTab.splice(pane + 1, 0, id)
+    tabs.get(id).pane = pane + 1
+    sizes = equal(paneTab.length)
+    focusedPane = pane + 1
+  } else {
+    const from = paneTab.indexOf(id)
+    if (from !== -1) { paneTab[from] = paneTab[pane]; if (paneTab[from] != null) tabs.get(paneTab[from]).pane = from } // swap
+    paneTab[pane] = id
+    tabs.get(id).pane = pane
+    focusedPane = pane
+  }
+  mru = [id, ...mru.filter(x => x !== id)]
+  applyLayout()
+})
+window.addEventListener('dragend', endTabDrag)
 
 // ---------- status / notifications ----------
 
@@ -264,25 +383,52 @@ function makeDraggable(el) {
 tabbar.addEventListener('dragover', e => {
   if (!dragUnit) return
   e.preventDefault()
-  const units = [...tabbar.children].filter(el => el !== dragUnit && !el.classList.contains('pintab')) // nothing drops left of the hub
+  const seg = dragUnit.parentElement
+  if (!seg?.classList.contains('tabseg')) return
+  const units = [...seg.children].filter(el => el !== dragUnit && !el.classList.contains('pintab')) // nothing drops left of the hub
   const next = units.find(u => {
     const r = u.getBoundingClientRect()
     return e.clientX < r.left + r.width / 2
   })
-  tabbar.insertBefore(dragUnit, next ?? null)
+  seg.insertBefore(dragUnit, next ?? null)
 })
 tabbar.addEventListener('drop', e => e.preventDefault())
 
-function groupContainerFor(name) {
-  for (const g of tabbar.querySelectorAll('.tabgroup')) {
-    if (g.dataset.group === name) return g
-  }
+// The tab bar has one section (.tabseg) per column, each as wide as its pane, holding the tabs that
+// belong to that pane; stacked (top/bottom) or single layouts use one section. Tabs are moved, never
+// rebuilt, so a section keeps its order and new tabs land at its end.
+function tabSegs() {
+  const n = split() && dir === 'row' ? paneTab.length : 1
+  const segs = [...tabbar.children].filter(el => el.classList.contains('tabseg'))
+  while (segs.length < n) { const s = Object.assign(document.createElement('div'), { className: 'tabseg' }); tabbar.appendChild(s); segs.push(s) }
+  for (const s of segs.splice(n)) { segs[n - 1].append(...s.children); s.remove() } // fold removed sections into the last one
+  return segs
+}
+function groupContainerFor(name, seg) {
+  for (const g of seg.querySelectorAll('.tabgroup')) if (g.dataset.group === name) return g
   const g = document.createElement('div')
   g.className = 'tabgroup'
   g.dataset.group = name
   makeDraggable(g)
-  tabbar.appendChild(g)
+  seg.appendChild(g)
   return g
+}
+function placeTabs() {
+  const segs = tabSegs()
+  for (const [id, t] of tabs) {
+    const seg = segs[Math.min(segs.length - 1, t.pane ?? 0)]
+    if (t.pinned) { if (seg.firstChild !== t.tabEl) seg.prepend(t.tabEl); continue }
+    const box = t.tabEl.dataset.group ? groupContainerFor(t.tabEl.dataset.group, seg) : seg
+    if (t.tabEl.parentElement !== box) box.appendChild(t.tabEl)
+  }
+  for (const g of tabbar.querySelectorAll('.tabgroup')) if (!g.childElementCount) g.remove()
+  // widths: each section spans its pane's columns of #terms (the last one takes what's left)
+  const tr = terms.getBoundingClientRect()
+  let start = 0
+  segs.forEach((seg, k) => {
+    const end = tr.left + tr.width * (start += sizes[k] ?? 1)
+    seg.style.flex = k === segs.length - 1 ? '1' : `0 0 ${Math.max(40, end - seg.getBoundingClientRect().left)}px`
+  })
 }
 
 // ---------- tab creation ----------
@@ -302,16 +448,20 @@ function makeTabEl(id, initialLabel, { pinned = false, group = null } = {}) {
   x.onclick = e => { e.stopPropagation(); closeTab(id) }
   tabEl.onclick = () => pinned ? openHub() : activate(id) // hub: restarts if its session ended
   if (pinned) {
-    // the hub: always the first tab, never closable or draggable
+    // the hub: first in its section, never closable
     tabEl.classList.add('pintab')
     x.remove()
-    tabbar.prepend(tabEl)
   } else if (group) {
-    groupContainerFor(group).appendChild(tabEl)
+    tabEl.dataset.group = group // placeTabs puts it in that project's group, in its pane's section
   } else {
     makeDraggable(tabEl)
-    tabbar.appendChild(tabEl)
   }
+  tabSegs()[0].appendChild(tabEl) // until placeTabs moves it to its pane's section
+  tabEl.draggable = true
+  tabEl.addEventListener('dragstart', e => {
+    if (group || pinned) { e.stopPropagation(); e.dataTransfer.setData('text/plain', ' ') } // its group (or nothing) reorders, not this
+    startTabDrag(id)
+  })
   return { tabEl, dot, label }
 }
 
@@ -321,7 +471,7 @@ function renameTerminal(id, label) {
   const input = document.createElement('input')
   input.className = 'tabrename'
   input.value = label.textContent
-  input.placeholder = 'Terminal name'
+  input.placeholder = tr('Terminal name')
   input.setAttribute('aria-label', 'Terminal name')
   input.spellcheck = false
   const dragTarget = tab.tabEl.closest('[draggable="true"]')
@@ -457,14 +607,14 @@ async function toggleShare(id, label) {
     await ipcRenderer.invoke('unshare', id)
     t.shareUrl = null
     t.tabEl.classList.remove('shared')
-    return flash('sharing stopped')
+    return flash(tr('sharing stopped'))
   }
   const { url, error } = await ipcRenderer.invoke('share', id, t.title)
   if (error) return flash(error)
   t.shareUrl = url
   t.tabEl.classList.add('shared')
   clipboard.writeText(url)
-  flash('link copied')
+  flash(tr('link copied'))
 }
 
 // ---------- file tab: CodeMirror 5 editor, ⌘S saves ----------
@@ -503,7 +653,7 @@ function openFileTab(file) {
   holder.append(bar)
   terms.appendChild(holder)
   const save = cm => {
-    try { fs.writeFileSync(file, cm.getValue()); clean = cm.changeGeneration(); paint() } catch (err) { state.textContent = 'Save failed: ' + err.message }
+    try { fs.writeFileSync(file, cm.getValue()); clean = cm.changeGeneration(); paint() } catch (err) { state.textContent = tr('Save failed: {err}', { err: err.message }) }
   }
   const cm = CodeMirror(holder, {
     value: text, mode: cmMode(file), theme: 'material-darker', lineNumbers: true, tabSize: 2, indentUnit: 2,
@@ -515,7 +665,7 @@ function openFileTab(file) {
   const icon = Object.assign(document.createElement('span'), { className: 'tabic', innerHTML: lucide('file-text') })
   dot.replaceWith(icon)
   tabEl.title = file
-  const paint = () => { state.textContent = dirty() ? 'Unsaved · ⌘S' : ''; label.textContent = (dirty() ? '● ' : '') + name }
+  const paint = () => { state.textContent = dirty() ? tr('Unsaved · ⌘S') : ''; label.textContent = (dirty() ? '● ' : '') + name }
   cm.on('change', paint)
   tabs.set(id, { kind: 'file', holder, tabEl, dot, title: name, file, dirty, cm, dead: false, pinned: false, status: null })
   activate(id)
@@ -545,7 +695,7 @@ function openBrowserTab(startUrl) {
   }
   const urlInput = document.createElement('input')
   urlInput.className = 'urlbar'
-  urlInput.placeholder = 'localhost:3000 or any url — Enter to go'
+  urlInput.placeholder = tr('localhost:3000 or any url, Enter to go')
   urlInput.spellcheck = false
 
   const wv = document.createElement('webview')
@@ -573,7 +723,7 @@ function openBrowserTab(startUrl) {
     if (!bms.length) return
     const head = document.createElement('div')
     head.className = 'sp-head'
-    head.textContent = 'Bookmarks'
+    head.textContent = tr('Bookmarks')
     bmWrap.appendChild(head)
     for (const bm of bms) {
       const b = document.createElement('button')
@@ -603,7 +753,7 @@ function openBrowserTab(startUrl) {
     starBtn.textContent = '★'
     setTimeout(() => { starBtn.textContent = '☆' }, 900)
   })
-  starBtn.title = 'Bookmark current page'
+  starBtn.title = tr('Bookmark current page')
 
   bar.append(mkBtn('‹', () => wv.goBack()), mkBtn('›', () => wv.goForward()), mkBtn('⟳', () => wv.reload()), starBtn, urlInput)
   holder.append(bar, startPanel, wv)
@@ -616,7 +766,7 @@ function openBrowserTab(startUrl) {
       if (!tabs.has(id)) return
       const head = document.createElement('div')
       head.className = 'sp-head'
-      head.textContent = ports.length ? 'Running on localhost' : 'Nothing listening on localhost'
+      head.textContent = tr(ports.length ? 'Running on localhost' : 'Nothing listening on localhost')
       portsWrap.appendChild(head)
       for (const port of ports) {
         const b = document.createElement('button')
@@ -690,7 +840,7 @@ function openBrowserTab(startUrl) {
 function closeTab(id, force = false) {
   const t = tabs.get(id)
   if (!t || (t.pinned && !force)) return
-  if (t.kind === 'file' && t.dirty() && !confirm(`Close ${t.title} without saving?`)) return
+  if (t.kind === 'file' && t.dirty() && !confirm(tr('Close {name} without saving?', { name: t.title }))) return
   if (t.kind === 'term') {
     ipcRenderer.send('pty-kill', id)
     t.term.dispose()
@@ -702,12 +852,7 @@ function closeTab(id, force = false) {
   tabs.delete(id)
   mru = mru.filter(x => x !== id)
   if (sidebarKey === 'list') renderProjects(lastSections) // its row loses the open mark
-  const pane = paneTab.indexOf(id)
-  if (pane !== -1) {
-    paneTab[pane] = mru.find(x => tabs.has(x) && !paneTab.includes(x)) ?? null
-  }
-  if (split && paneTab[0] == null && paneTab[1] != null) { paneTab = [paneTab[1], null]; setSplit('single'); updateBadge(); return }
-  if (paneTab[0] == null && paneTab[1] == null) { split = null; focusedPane = 0 }
+  refillPanes()
   updateBadge()
   applyLayout()
 }
@@ -736,7 +881,7 @@ ipcRenderer.on('pty-exit', (e, id, code) => {
   t.dead = true
   t.tabEl.classList.add('dead')
   setStatus(id, null)
-  t.term.write(`\r\n\x1b[90m[session ended (${code})] - ${t.pinned ? 'click the Hub tab to start a new one' : 'close the tab or open a new one'}\x1b[0m\r\n`)
+  t.term.write(`\r\n\x1b[90m[${tr('session ended')} (${code})] - ${tr(t.pinned ? 'click the Hub tab to start a new one' : 'close the tab or open a new one')}\x1b[0m\r\n`)
 })
 
 window.addEventListener('resize', applyLayout)
@@ -759,11 +904,11 @@ function newMenu(anchorEl) {
     b.onclick = e => { e.stopPropagation(); closeMenu(); fn() }
     menuEl.appendChild(b)
   }
-  if (focusedProject) item('message-square-plus', 'New session', () => openTab(focusedProject.name, focusedProject.dir, { group: focusedProject.name }))
-  item('terminal', 'New terminal', () => focusedProject
+  if (focusedProject) item('message-square-plus', tr('New session'), () => openTab(focusedProject.name, focusedProject.dir, { group: focusedProject.name }))
+  item('terminal', tr('New terminal'), () => focusedProject
     ? openTab(focusedProject.name + ' ❯', focusedProject.dir, { shell: true, group: focusedProject.name })
     : openTab('❯ Terminal', os.homedir(), { shell: true }))
-  item('globe-2', 'Browser', () => openBrowserTab())
+  item('globe-2', tr('Browser'), () => openBrowserTab())
   document.body.appendChild(menuEl)
   const r = anchorEl.getBoundingClientRect()
   menuEl.style.left = r.left + 'px'
@@ -792,7 +937,8 @@ function checkMenu(anchorEl, ...groups) {
   menuEl.style.top = (r.top - menuEl.offsetHeight - 6) + 'px'
 }
 const settingsMenu = anchorEl => checkMenu(anchorEl,
-  ['Theme', THEMES.map(([key, label]) => [label, key === theme, () => setTheme(key)])])
+  [tr('Theme'), THEMES.map(([key, label]) => [tr(label), key === theme, () => setTheme(key)])],
+  [tr('Language'), LANGS.map(([key, label]) => [label, key === LANG, () => setLang(key)])])
 const harnessMenu = anchorEl => checkMenu(anchorEl,
   ['CLI', Object.entries(HARNESSES).map(([key, h]) => [h.name, key === harness, () => setHarness(key), h.icon])])
 
@@ -803,7 +949,7 @@ function openPalette() {
   if (document.getElementById('palette')) return
   const ov = document.createElement('div')
   ov.id = 'palette'
-  ov.innerHTML = `<div class="palbox"><div class="palin">${lucide('search', 15)}<input placeholder="Jump to a project or hub…" spellcheck="false"></div><div class="pallist"></div><div class="palhint"><kbd>↵</kbd> resume <kbd>⇧↵</kbd> new session <kbd>esc</kbd> close</div></div>`
+  ov.innerHTML = `<div class="palbox"><div class="palin">${lucide('search', 15)}<input placeholder="${tr('Jump to a project or hub…')}" spellcheck="false"></div><div class="pallist"></div><div class="palhint"><kbd>↵</kbd> resume <kbd>⇧↵</kbd> new session <kbd>esc</kbd> close</div></div>`
   document.body.appendChild(ov)
   const input = ov.querySelector('input'), list = ov.querySelector('.pallist')
   const all = lastSections.flatMap(sec => sec.projects.map(p => ({ ...p, group: sec.root })))
@@ -836,7 +982,7 @@ function openPalette() {
       el.onclick = e => run(it, e.shiftKey)
       list.appendChild(el)
     })
-    if (!items.length) list.innerHTML = '<div class="palempty">No match</div>'
+    if (!items.length) list.innerHTML = `<div class="palempty">${tr('No match')}</div>`
     list.querySelector('.on')?.scrollIntoView({ block: 'nearest' })
   }
   const onKey = e => {
@@ -871,8 +1017,8 @@ function sessionMenu(anchorEl, name, dir) {
     b.onclick = e => { e.stopPropagation(); closeMenu(); openTab(name, dir, { group: name, resume }) }
     menuEl.appendChild(b)
   }
-  mk('Resume last session', true)
-  mk('New session', false)
+  mk(tr('Resume last session'), true)
+  mk(tr('New session'), false)
   const r = anchorEl.getBoundingClientRect()
   menuEl.style.left = (r.left + 14) + 'px'
   menuEl.style.top = Math.min(r.bottom + 2, window.innerHeight - 72) + 'px'
@@ -956,10 +1102,7 @@ function applyWorkMode() {
   if (sidebarKey === 'list') renderProjects(lastSections)
   // swap hidden tabs out of the panes, same fallback closeTab uses
   const ok = id => tabs.has(id) && !tabs.get(id).modeHidden
-  paneTab = paneTab.map(id => ok(id) ? id : null)
-  for (const p of [0, 1]) paneTab[p] ??= mru.find(x => ok(x) && !paneTab.includes(x)) ?? null
-  if (paneTab[0] == null) paneTab = [paneTab[1], null]
-  if (paneTab[1] == null) { split = null; focusedPane = 0 }
+  refillPanes(ok)
   applyLayout()
 }
 
@@ -1028,7 +1171,7 @@ function showTimeline() {
   ov.onclick = e => { if (e.target === ov) close() }
   const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
   const dd = n => n === 0 ? 'D-day' : n > 0 ? `D-${n}` : `D+${-n}`
-  let html = `<div class="tlhead"><span>Calendar</span><span class="tlx" title="Close (Esc)">✕</span></div><table class="tltable">`
+  let html = `<div class="tlhead"><span>${tr('Calendar')}</span><span class="tlx" title="${tr('Close (Esc)')}">✕</span></div><table class="tltable">`
   for (const it of items)
     html += `<tr class="${it.days < 0 ? 'past' : it.days <= 14 ? 'soon' : ''}"><td>${fmt(it.date)}</td><td class="dd">${dd(it.days)}</td><td class="pj">${esc(it.project)}</td><td>${esc(it.what)}</td></tr>`
   html += '</table><div class="tlcal">'
@@ -1062,7 +1205,7 @@ const openChat = dir => [...mru, ...tabs.keys()].find(id => {
 // Inline name field under the group header: Enter creates the folder and opens a session in it, Esc/blur cancels
 function newProjectInput(head, root) {
   if (head.nextSibling?.classList?.contains('newproj')) return head.nextSibling.focus()
-  const inp = Object.assign(document.createElement('input'), { className: 'newproj', placeholder: 'New project name', spellcheck: false })
+  const inp = Object.assign(document.createElement('input'), { className: 'newproj', placeholder: tr('New project name'), spellcheck: false })
   inp.onblur = () => inp.remove()
   inp.onkeydown = async e => {
     e.stopPropagation()
@@ -1095,12 +1238,12 @@ function renderProjects(sections) {
     const sh = document.createElement('span')
     sh.className = 'sh'
     sh.innerHTML = lucide('terminal', 12)
-    sh.title = `Open plain terminal in ${sec.dir}`
+    sh.title = tr('Open plain terminal in {dir}', { dir: sec.dir })
     sh.onclick = () => openTab(sec.root + ' ❯', sec.dir, { shell: true })
     const add = document.createElement('span')
     add.className = 'sh'
     add.innerHTML = lucide('folder-plus', 12)
-    add.title = `New project in ${sec.dir}`
+    add.title = tr('New project in {dir}', { dir: sec.dir })
     add.onclick = () => newProjectInput(head, sec.dir)
     head.append(sh, add)
   }
@@ -1128,13 +1271,13 @@ function renderProjects(sections) {
     const sh = document.createElement('span')
     sh.className = 'sh'
     sh.innerHTML = lucide('terminal', 12)
-    sh.title = 'Open plain terminal here'
+    sh.title = tr('Open plain terminal here')
     sh.onclick = e => { e.stopPropagation(); openTab(p.name + ' ❯', p.dir, { shell: true, group: p.name }) }
     // another session in the same project, even if one is already open (tabs share the project's group)
     const ns = document.createElement('span')
     ns.className = 'sh'
     ns.innerHTML = lucide('message-square-plus', 12)
-    ns.title = 'New session here'
+    ns.title = tr('New session here')
     ns.onclick = e => { e.stopPropagation(); openTab(p.name, p.dir, { group: p.name }) }
     el.append(ns, sh)
     // open chat: go to it; otherwise ask resume vs new
@@ -1189,7 +1332,7 @@ function renderBrief(container, name) {
   container.innerHTML = ''
   let md
   try { md = fs.readFileSync(briefPath(name), 'utf8') } catch {
-    container.innerHTML = '<div class="bnone">No brief yet — ask the Hub to create one.</div>'
+    container.innerHTML = `<div class="bnone">${tr('No brief yet. Ask the Hub to create one.')}</div>`
     return
   }
   for (const raw of md.split('\n')) {
@@ -1231,7 +1374,7 @@ function renderDirInto(container, rootDir, abs, depth) {
     nm.textContent = d.name
     row.append(ic, nm)
     if (d.isDirectory()) { // hover icon: open the folder in Finder
-      const b = Object.assign(document.createElement('span'), { className: 'tact', innerHTML: lucide('folder-open', 12), title: 'Open in Finder' })
+      const b = Object.assign(document.createElement('span'), { className: 'tact', innerHTML: lucide('folder-open', 12), title: tr('Open in Finder') })
       b.onclick = e => { e.stopPropagation(); electronShell.openPath(full) }
       row.append(b)
     }
@@ -1267,7 +1410,7 @@ function renderTree(container, dir) {
   container.innerHTML = ''
   if (!expandedDirs.has(dir)) expandedDirs.set(dir, new Set())
   renderDirInto(container, dir, dir, 0)
-  if (!container.childElementCount) container.innerHTML = '<div class="bnone">Empty folder</div>'
+  if (!container.childElementCount) container.innerHTML = `<div class="bnone">${tr('Empty folder')}</div>`
 }
 
 function renderProjectView(name, dir) {
@@ -1287,12 +1430,12 @@ function renderProjectView(name, dir) {
   const paintRun = () => { // re-read on refresh too, so an agent's edit to the brief shows up
     run = briefRun(name)
     rb.className = 'runbtn' + (run ? ' set' : '')
-    rb.title = run ? `Run: ${run}\nRight-click to change` : 'Set a run command'
+    rb.title = run ? tr('Run: {cmd}\nRight-click to change', { cmd: run }) : tr('Set a run command')
   }
   paintRun()
   const edit = () => {
     if (row.nextSibling?.classList?.contains('newproj')) return row.nextSibling.focus()
-    const inp = Object.assign(document.createElement('input'), { className: 'newproj', placeholder: 'Run command, e.g. npm run dev', spellcheck: false, value: run || '' })
+    const inp = Object.assign(document.createElement('input'), { className: 'newproj', placeholder: tr('Run command, e.g. npm run dev'), spellcheck: false, value: run || '' })
     inp.onblur = () => inp.remove()
     inp.onkeydown = e => {
       e.stopPropagation()
@@ -1336,8 +1479,8 @@ function renderProjectView(name, dir) {
     fill(body)
     return body
   }
-  const briefBody = section('brief', 'Brief', b => renderBrief(b, name))
-  const treeBody = section('files', 'Files', b => renderTree(b, dir))
+  const briefBody = section('brief', tr('Brief'), b => renderBrief(b, name))
+  const treeBody = section('files', tr('Files'), b => renderTree(b, dir))
   pvRefresh = () => { paintRun(); renderBrief(briefBody, name); renderTree(treeBody, dir) }
 }
 
@@ -1347,27 +1490,27 @@ function showSetup() {
   ov.id = 'tlov'
   const panel = document.createElement('div')
   panel.className = 'tlpanel setup'
-  panel.innerHTML = `<h1>Welcome to PWR-ADE</h1>
-    <p>Pick the folders that hold your projects. Each folder inside them shows up as a project. Give each one a name for the sidebar.</p>
+  panel.innerHTML = `<h1>${tr('Welcome to PWR-ADE')}</h1>
+    <p>${tr('Pick the folders that hold your projects. Each folder inside them shows up as a project. Give each one a name for the sidebar.')}</p>
     <div class="sgroups"></div>
-    <button class="sadd">+ Add another folder</button>
-    <h2>Agent CLI</h2>
+    <button class="sadd">${tr('+ Add another folder')}</button>
+    <h2>${tr('Agent CLI')}</h2>
     <div class="sclis">${Object.entries(HARNESSES).map(([k, h], i) => `<label><input type="radio" name="cli" value="${k}" ${i ? '' : 'checked'}> ${h.name}</label>`).join('')}</div>
-    <h2>Notifications</h2>
-    <label class="schk"><input type="checkbox" class="shooks" checked> Notify me when a Claude Code session needs me<br><small>Adds two hooks to ~/.claude/settings.json (a backup is kept). Needs jq: <code>brew install jq</code></small></label>
+    <h2>${tr('Notifications')}</h2>
+    <label class="schk"><input type="checkbox" class="shooks" checked> ${tr('Notify me when a Claude Code session needs me')}<br><small>${tr('Adds two hooks to ~/.claude/settings.json (a backup is kept). Needs jq:')} <code>brew install jq</code></small></label>
     <p class="snote"></p>
     <div class="serr"></div>
-    <button class="sgo">Start</button>`
+    <button class="sgo">${tr('Start')}</button>`
   const list = panel.querySelector('.sgroups')
   const hubNote = panel.querySelector('.snote')
   const paintHub = () => {
     const first = list.querySelector('.sgroup')?.dataset.path
-    hubNote.textContent = first ? `The Hub keeps its briefs and logs in ${first.replace(os.homedir(), '~')}/_hub` : ''
+    hubNote.textContent = first ? tr('The Hub keeps its briefs and logs in {dir}', { dir: first.replace(os.homedir(), '~') + '/_hub' }) : ''
   }
   const addRow = title => {
     const row = document.createElement('div')
     row.className = 'sgroup'
-    row.innerHTML = `<input class="stitle" placeholder="Name" spellcheck="false"><span class="spath">No folder picked</span><button class="spick">Choose…</button><span class="sx" title="Remove">✕</span>`
+    row.innerHTML = `<input class="stitle" placeholder="${tr('Name')}" spellcheck="false"><span class="spath">${tr('No folder picked')}</span><button class="spick">${tr('Choose…')}</button><span class="sx" title="${tr('Remove')}">✕</span>`
     row.querySelector('.stitle').value = title
     row.querySelector('.spick').onclick = async () => {
       const dir = await ipcRenderer.invoke('pick-folder')
@@ -1387,7 +1530,7 @@ function showSetup() {
     const res = await ipcRenderer.invoke('finish-setup', {
       groups, harness: panel.querySelector('input[name=cli]:checked').value, hooks: panel.querySelector('.shooks').checked
     })
-    if (res.error) return (panel.querySelector('.serr').textContent = res.error)
+    if (res.error) return (panel.querySelector('.serr').textContent = tr(res.error))
     if (res.warning) alert(res.warning)
     location.reload()
   }
@@ -1403,7 +1546,7 @@ async function init() {
   CTXS = cfg.contexts
   harness = cfg.harness
   document.title = APP_NAME
-  hubBtn.innerHTML = lucide(HUB_ICON, 16) + '<span>Hub</span>'
+  hubBtn.innerHTML = lucide(HUB_ICON, 16) + `<span>${tr('Hub')}</span>`
   hubBtn.onclick = () => openHub()
   // folder switcher: one segment per group; only changes what the list shows
   const railEl = document.getElementById('rail')
@@ -1424,8 +1567,8 @@ async function init() {
   const foot = document.getElementById('sidefoot')
   const newEl = document.createElement('span')
   newEl.className = 'footbtn new'
-  newEl.innerHTML = lucide('plus', 13) + 'New'
-  newEl.title = 'New terminal or browser tab'
+  newEl.innerHTML = lucide('plus', 13) + tr('New')
+  newEl.title = tr('New terminal or browser tab')
   newEl.onclick = () => menuEl?.anchor === newEl ? closeMenu() : newMenu(newEl)
   appNameEl = Object.assign(document.createElement('div'), { className: 'appname' })
   document.getElementById('sidebar').appendChild(appNameEl)
@@ -1436,7 +1579,7 @@ async function init() {
   const gearEl = document.createElement('span')
   gearEl.className = 'footbtn gear'
   gearEl.innerHTML = lucide('settings-2', 14)
-  gearEl.title = 'Settings'
+  gearEl.title = tr('Settings')
   gearEl.onclick = () => menuEl?.anchor === gearEl ? closeMenu() : settingsMenu(gearEl)
   foot.append(newEl, harnessRow, gearEl)
 
@@ -1444,7 +1587,7 @@ async function init() {
   const tabrow = document.getElementById('tabrow')
   const cmdEl = document.createElement('div')
   cmdEl.className = 'cmdfield'
-  cmdEl.innerHTML = `${lucide('search', 13)}<span>Search projects</span><kbd>⌘K</kbd>`
+  cmdEl.innerHTML = `${lucide('search', 13)}<span>${tr('Search projects')}</span><kbd>⌘K</kbd>`
   cmdEl.onclick = () => openPalette()
   const tools = document.createElement('div')
   tools.className = 'tools'
@@ -1457,8 +1600,8 @@ async function init() {
     tools.appendChild(b)
     return b
   }
-  tool('calendar', 'Calendar: hub *timeline.md files + brief **Deadline:** lines', () => showTimeline())
-  workEl = tool('briefcase', 'Work mode: show only tabs and projects from the Work group', () => {
+  tool('calendar', tr('Calendar: hub *timeline.md files + brief **Deadline:** lines'), () => showTimeline())
+  workEl = tool('briefcase', tr('Work mode: show only tabs and projects from the Work group'), () => {
     workMode = !workMode
     try { localStorage.setItem(WORK_KEY, workMode ? '1' : '0') } catch {}
     applyWorkMode()

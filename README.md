@@ -40,6 +40,7 @@ Then open the **Hub** tab and say **"set up my projects"**. It writes a brief fo
 - Hover a project for a **new session** or a **terminal** there.
 - **⌘K** searches projects.
 - The pill at the bottom of the sidebar switches between Claude, Crush and Antigravity.
+- The gear next to it has the theme and the language (English or 한국어).
 - A brief line like `**Deadline:** 2027-01-15 demo` adds a countdown and shows in the calendar. `**Run:** npm run dev` adds a run button.
 - The Hub's instructions are in `_hub/AGENTS.md`. Edit them to change how it works.
 

@@ -40,7 +40,9 @@ assert.strictEqual(load(JSON.stringify({ harness: 'agy' })).harness, 'antigravit
 assert.strictEqual(load(JSON.stringify({ harness: 'crush' })).harness, 'crush')
 assert.strictEqual(load(JSON.stringify({ harness: 'unknown' })).harness, 'claude')
 
-// and the real config.json: one hub with its CLAUDE.md in place
-const real = load(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'))
+// and the real config.json, if there is one yet: one hub with its CLAUDE.md in place
+const file = path.join(__dirname, 'config.json')
+if (!fs.existsSync(file)) return console.log('ok: hubs (no config.json yet)')
+const real = load(fs.readFileSync(file, 'utf8'))
 assert.ok(fs.existsSync(path.join(real.hub, 'CLAUDE.md')), `no CLAUDE.md in ${real.hub}`)
 console.log('ok: hub ->', real.hub, '| browse:', real.contexts.map(c => c.title).join(', '))

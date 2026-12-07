@@ -1341,7 +1341,62 @@ function renderProjectView(name, dir) {
   pvRefresh = () => { paintRun(); renderBrief(briefBody, name); renderTree(treeBody, dir) }
 }
 
+// ---------- first-run setup screen: folders, CLI, notifications → config.json, then a reload ----------
+function showSetup() {
+  const ov = document.createElement('div')
+  ov.id = 'tlov'
+  const panel = document.createElement('div')
+  panel.className = 'tlpanel setup'
+  panel.innerHTML = `<h1>Welcome to PWR-ADE</h1>
+    <p>Pick the folders that hold your projects. Each folder inside them shows up as a project. Give each one a name for the sidebar.</p>
+    <div class="sgroups"></div>
+    <button class="sadd">+ Add another folder</button>
+    <h2>Agent CLI</h2>
+    <div class="sclis">${Object.entries(HARNESSES).map(([k, h], i) => `<label><input type="radio" name="cli" value="${k}" ${i ? '' : 'checked'}> ${h.name}</label>`).join('')}</div>
+    <h2>Notifications</h2>
+    <label class="schk"><input type="checkbox" class="shooks" checked> Notify me when a Claude Code session needs me<br><small>Adds two hooks to ~/.claude/settings.json (a backup is kept). Needs jq: <code>brew install jq</code></small></label>
+    <p class="snote"></p>
+    <div class="serr"></div>
+    <button class="sgo">Start</button>`
+  const list = panel.querySelector('.sgroups')
+  const hubNote = panel.querySelector('.snote')
+  const paintHub = () => {
+    const first = list.querySelector('.sgroup')?.dataset.path
+    hubNote.textContent = first ? `The Hub keeps its briefs and logs in ${first.replace(os.homedir(), '~')}/_hub` : ''
+  }
+  const addRow = title => {
+    const row = document.createElement('div')
+    row.className = 'sgroup'
+    row.innerHTML = `<input class="stitle" placeholder="Name" spellcheck="false"><span class="spath">No folder picked</span><button class="spick">Choose…</button><span class="sx" title="Remove">✕</span>`
+    row.querySelector('.stitle').value = title
+    row.querySelector('.spick').onclick = async () => {
+      const dir = await ipcRenderer.invoke('pick-folder')
+      if (!dir) return
+      row.dataset.path = dir
+      row.querySelector('.spath').textContent = dir.replace(os.homedir(), '~')
+      if (!row.querySelector('.stitle').value.trim()) row.querySelector('.stitle').value = path.basename(dir)
+      paintHub()
+    }
+    row.querySelector('.sx').onclick = () => { if (list.children.length > 1) { row.remove(); paintHub() } }
+    list.appendChild(row)
+  }
+  addRow('Projects')
+  panel.querySelector('.sadd').onclick = () => addRow('')
+  panel.querySelector('.sgo').onclick = async () => {
+    const groups = [...list.children].filter(r => r.dataset.path).map(r => ({ title: r.querySelector('.stitle').value, path: r.dataset.path }))
+    const res = await ipcRenderer.invoke('finish-setup', {
+      groups, harness: panel.querySelector('input[name=cli]:checked').value, hooks: panel.querySelector('.shooks').checked
+    })
+    if (res.error) return (panel.querySelector('.serr').textContent = res.error)
+    if (res.warning) alert(res.warning)
+    location.reload()
+  }
+  ov.append(panel)
+  document.body.append(ov)
+}
+
 async function init() {
+  if (await ipcRenderer.invoke('needs-setup')) return showSetup()
   const cfg = await ipcRenderer.invoke('app-config')
   HUB = cfg.hub
   BRIEFS = cfg.briefDirs

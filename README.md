@@ -27,33 +27,13 @@ Optional: `./make-app.sh` creates `builds/PWR-ADE.app` to put in your Dock.
 
 ## Set up
 
-1. **Pick your folders.** The first launch creates `config.json` in the app folder. List the folders that hold your projects, then restart the app:
+The first launch shows a setup screen:
 
-   ```json
-   {
-     "groups": [
-       { "title": "Projects", "path": "~/code" },
-       { "title": "Work", "path": "~/work" }
-     ]
-   }
-   ```
+1. **Pick your project folders** and give each a name. Every folder inside them shows up as a project.
+2. **Pick your agent CLI** (you can switch later).
+3. **Notifications** (Claude Code): leave the box ticked to get notified when a session needs you. It adds two hooks to `~/.claude/settings.json` and keeps a backup. Needs `jq` (`brew install jq`).
 
-   Each folder inside a group shows up as a project.
-
-2. **Meet the Hub.** The app creates a hub folder (`_hub` inside your first group) with instructions for the Hub. Open the Hub tab and say **"set up my projects"**. It writes a brief for each project and tells each project's sessions to use it.
-
-3. **Get notifications** (Claude Code). Add this to `~/.claude/settings.json`, with your own path to the app folder:
-
-   ```json
-   {
-     "hooks": {
-       "Notification": [{ "hooks": [{ "type": "command", "command": "/path/to/pwr-ade/hub-notify.sh notification", "async": true }] }],
-       "Stop": [{ "hooks": [{ "type": "command", "command": "/path/to/pwr-ade/hub-notify.sh stop", "async": true }] }]
-     }
-   }
-   ```
-
-   This needs `jq` (`brew install jq`).
+Then open the **Hub** tab and say **"set up my projects"**. It writes a brief for each project and tells each project's sessions to use it.
 
 ## Tips
 
@@ -67,7 +47,8 @@ Optional: `./make-app.sh` creates `builds/PWR-ADE.app` to put in your Dock.
 
 - **Blank terminals or a `node-pty` error:** run `npm run rebuild`, and again after every `npm install`.
 - **`command not found` in a tab:** that CLI isn't installed. Switch with the pill at the bottom of the sidebar.
-- **No notifications:** check the path in your hooks and that `jq` is installed.
+- **No notifications:** check that `jq` is installed and that `~/.claude/settings.json` has the two `hub-notify.sh` hooks.
+- **Redo the setup:** delete `config.json` in the app folder and restart.
 
 ## More settings
 

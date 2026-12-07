@@ -1,11 +1,11 @@
-const { app, BrowserWindow, ipcMain, Notification, nativeTheme } = require('electron')
+const { app, BrowserWindow, ipcMain, Notification, nativeTheme, dialog } = require('electron')
 const { execFile } = require('child_process')
 const os = require('os')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
 const pty = require('node-pty')
-const { scaffoldHub, scaffoldProject } = require('./scaffold')
+const { scaffoldHub, scaffoldProject, addNotifyHooks } = require('./scaffold')
 
 // Sidebar groups, user-editable via config.json in the repo root (auto-created on first launch):
 //   { "harness": "claude",
@@ -61,9 +61,6 @@ function loadConfig() {
 }
 const loadRoots = () => loadConfig().groups.map(g => g.dir)
 
-if (!fs.existsSync(CONFIG_FILE)) {
-  try { fs.writeFileSync(CONFIG_FILE, JSON.stringify(DEFAULT_CONFIG, null, 2) + '\n') } catch {}
-}
 const SKIP = new Set(['_hub', 'builds', 'deprecated', 'node_modules', 'untitled folder', '__pycache__'])
 
 const ptys = new Map()
@@ -209,6 +206,29 @@ ipcMain.handle('create-project', (e, root, name) => {
 })
 
 ipcMain.handle('app-config', () => loadConfig())
+
+// ---------- first-run setup: no config.json yet → the renderer shows the setup screen ----------
+ipcMain.handle('needs-setup', () => !fs.existsSync(CONFIG_FILE))
+ipcMain.handle('pick-folder', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: os.homedir() })
+  return r.canceled ? null : r.filePaths[0]
+})
+// writes config.json, creates the hub, optionally adds the notification hooks → { ok } or { error }
+ipcMain.handle('finish-setup', (e, { groups, harness, hooks }) => {
+  groups = (Array.isArray(groups) ? groups : [])
+    .filter(g => g && typeof g.path === 'string' && path.isAbsolute(g.path))
+    .map(g => ({ title: String(g.title || '').trim() || path.basename(g.path), path: g.path.startsWith(os.homedir() + path.sep) ? '~' + g.path.slice(os.homedir().length) : g.path }))
+  if (!groups.length) return { error: 'Pick at least one folder' }
+  try {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify({ harness: resolveHarness(harness) || 'claude', groups }, null, 2) + '\n')
+    const c = loadConfig()
+    scaffoldHub(c.hub, c.groups)
+  } catch (err) { return { error: err.message } }
+  if (!hooks) return { ok: true }
+  try { addNotifyHooks(path.join(os.homedir(), '.claude', 'settings.json'), path.join(__dirname, 'hub-notify.sh')) }
+  catch (err) { return { ok: true, warning: `Notifications not set up: ${err.message}. See the README to add them by hand.` } }
+  return { ok: true }
+})
 
 // Read-modify-write so hand-edited config.json keys (groups, focus) survive the toggle
 ipcMain.handle('set-harness', (e, h) => {
@@ -456,7 +476,7 @@ ipcMain.on('notify', (e, id, title, body) => {
 
 app.whenReady().then(() => {
   // first launch: make the hub folder and its PM instructions (existing files are never touched)
-  try { const c = loadConfig(); scaffoldHub(c.hub, c.groups) } catch (err) { console.error('hub setup failed:', err.message) }
+  if (fs.existsSync(CONFIG_FILE)) try { const c = loadConfig(); scaffoldHub(c.hub, c.groups) } catch (err) { console.error('hub setup failed:', err.message) }
   startEventServer(); createWindow()
 })
 app.on('window-all-closed', () => app.quit())

@@ -180,6 +180,30 @@
     /* calendar overlay (Calendar button in the tab bar) */
     #tlov { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 1000; display: flex; align-items: center; justify-content: center; }
     .tlpanel { background: rgba(26,26,34,.88); backdrop-filter: blur(30px) saturate(160%); border: 1px solid var(--glass-line); box-shadow: var(--glass-hi), 0 20px 60px rgba(0,0,0,.5); border-radius: 18px; width: min(900px, 92vw); max-height: 86vh; overflow: auto; padding: 16px 20px; color: #ccc; font-size: 12.5px; }
+    /* first-run setup screen (a .tlpanel in #tlov) */
+    .setup { width: min(560px, 92vw); padding: 26px 30px; font-size: 13px; line-height: 1.5; -webkit-app-region: no-drag; user-select: text; }
+    .setup h1 { margin: 0 0 6px; font-size: 22px; font-weight: 800; font-style: italic; letter-spacing: -.03em; color: #fff; }
+    .setup h2 { margin: 20px 0 8px; font-size: 13px; color: #fff; }
+    .setup p { margin: 0 0 12px; color: var(--tx2); }
+    .setup small, .setup .snote { color: var(--tx3); font-size: 12px; }
+    .setup code { font-family: Menlo, monospace; font-size: 11.5px; color: var(--accent); }
+    .setup .sgroup { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .setup .stitle { width: 110px; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--glass-line); background: rgba(0,0,0,.3); color: #fff; outline: none; }
+    .setup .stitle:focus { border-color: var(--accent); }
+    .setup .spath { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx2); font-size: 12px; }
+    .setup .sx { cursor: pointer; color: var(--tx3); padding: 2px 4px; }
+    .setup .sx:hover { color: #fff; }
+    .setup button { font: inherit; cursor: pointer; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--glass-line); background: rgba(255,255,255,.08); color: #fff; }
+    .setup button:hover { background: rgba(255,255,255,.14); }
+    .setup .sadd { background: none; border: 0; padding: 4px 0; color: var(--tx2); }
+    .setup .sadd:hover { background: none; color: #fff; }
+    .setup .sclis { display: flex; gap: 18px; }
+    .setup label { cursor: pointer; color: var(--tx); }
+    .setup .schk { display: block; }
+    .setup .snote { margin-top: 18px; }
+    .setup .serr { color: #ff7b72; min-height: 18px; }
+    .setup .sgo { display: block; margin: 8px 0 0 auto; padding: 8px 22px; border: 0; background: var(--accent-grad, var(--accent)); color: #111; font-weight: 700; }
+    .setup .sgo:hover { background: var(--accent-grad, var(--accent)); filter: brightness(1.1); }
     .tlhead { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #888; margin-bottom: 10px; }
     .tlx { cursor: pointer; }
     .tlx:hover { color: #fff; }

@@ -31,4 +31,28 @@ function scaffoldProject(dir, hub) {
   return writeAgents(dir, `# ${name}\n\n${projectSection(hub, name)}\n`)
 }
 
-module.exports = { scaffoldHub, scaffoldProject }
+// Claude Code notification hooks (Notification / Stop -> hub-notify.sh) merged into a settings.json.
+// Keeps every existing key and hook, adds each of ours once, backs the old file up to .bak.
+// Throws if the file exists but isn't JSON, so a hand-written file is never clobbered.
+function addNotifyHooks(settingsFile, script) {
+  let cfg = {}
+  const had = fs.existsSync(settingsFile)
+  if (had) {
+    try { cfg = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } catch { throw new Error(`${settingsFile} isn't valid JSON`) }
+  }
+  cfg.hooks = cfg.hooks || {}
+  let changed = false
+  for (const [event, arg] of [['Notification', 'notification'], ['Stop', 'stop']]) {
+    const list = cfg.hooks[event] = cfg.hooks[event] || []
+    if (list.some(e => (e.hooks || []).some(h => String(h.command).includes(script)))) continue
+    list.push({ hooks: [{ type: 'command', command: `"${script}" ${arg}`, timeout: 5, async: true }] })
+    changed = true
+  }
+  if (!changed) return false
+  fs.mkdirSync(path.dirname(settingsFile), { recursive: true })
+  if (had) fs.copyFileSync(settingsFile, settingsFile + '.bak')
+  fs.writeFileSync(settingsFile, JSON.stringify(cfg, null, 2) + '\n')
+  return true
+}
+
+module.exports = { scaffoldHub, scaffoldProject, addNotifyHooks }

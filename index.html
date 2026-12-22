@@ -60,6 +60,9 @@
       backdrop-filter: blur(40px) saturate(180%);
       -webkit-app-region: drag;
     }
+    body.nosidebar #sidebar { display: none; }
+    body.nosidebar #tabrow { padding-left: 76px; } /* the traffic lights now sit over the tab row */
+    :root[data-theme='classic'] body.nosidebar #tabrow { padding-left: 86px; }
     /* app name, just right of the traffic lights (main.js trafficLightPosition {24,24}) */
     .appname {
       position: absolute; top: 9px; left: 60px; line-height: 16px;

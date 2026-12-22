@@ -130,7 +130,7 @@ function createWindow() {
     minWidth: 700,
     minHeight: 400,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 24, y: 24 }, // inside the floating glass sidebar
+    trafficLightPosition: { x: 24, y: 24 }, // inside the floating glass sidebar; placeLights() refines it
     backgroundColor: '#14121c', // matches the painted wallpaper in index.html, so no flash on load
     webPreferences: { nodeIntegration: true, contextIsolation: false, webviewTag: true }
   })
@@ -494,6 +494,10 @@ ipcMain.handle('list-ports', () => new Promise(resolve => {
     resolve(ports)
   })
 }))
+
+ipcMain.on('lights', (e, pos) => {
+  if (process.platform === 'darwin' && win && !win.isDestroyed()) win.setWindowButtonPosition(pos)
+})
 
 ipcMain.on('badge', (e, n) => {
   if (process.platform === 'darwin') app.dock.setBadge(n > 0 ? String(n) : '')

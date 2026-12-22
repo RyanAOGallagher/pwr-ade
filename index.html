@@ -148,6 +148,9 @@
       padding: 2px; border-radius: 5px;
     }
     .proj:hover .sh { visibility: visible; }
+    .proj .pin { display: inline-flex; color: var(--accent); flex-shrink: 0; }
+    .proj .pin svg { stroke: currentColor; }
+    .pinsep { height: 1px; margin: 8px 14px 10px; background: rgba(255,255,255,.08); }
     .proj .dday { font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
     .proj .dday.soon { color: var(--accent); }
     .proj .sh:hover { color: #fff; background: rgba(255,255,255,.12); }
@@ -214,6 +217,18 @@
     .tltable .pj { color: #fff; }
     .tltable tr.soon .dd { color: var(--accent); }
     .tltable tr.past { opacity: .35; }
+    .keyspanel { width: min(1000px, 94vw); }
+    .kpath { color: #777; margin: -4px 0 10px; }
+    .keystable td { vertical-align: middle; }
+    .keystable .kv { font-family: ui-monospace, monospace; color: #bbb; white-space: normal; word-break: break-all; max-width: 380px; }
+    .keystable .kn { color: #888; }
+    .keystable td.kacts { width: auto; white-space: nowrap; text-align: right; }
+    .kbtn { display: inline-flex; padding: 4px; border-radius: 6px; cursor: pointer; color: #999; }
+    .kbtn svg { stroke: currentColor; }
+    .kbtn:hover { background: rgba(255,255,255,.08); color: #fff; }
+    .kin { width: 100%; box-sizing: border-box; background: rgba(255,255,255,.06); border: 1px solid #333; border-radius: 6px; color: inherit; font: inherit; padding: 4px 6px; }
+    .kin.kname, .kin.kval { font-family: ui-monospace, monospace; }
+    .kmsg { color: var(--accent); min-height: 1.2em; }
     .tlcal { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
     .tlmonth .mt { color: #888; margin-bottom: 6px; }
     .tlmonth .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
@@ -385,6 +400,8 @@
       display: inline-flex; align-items: center; gap: 4px; transition: background .15s, color .15s;
     }
     .sbtn:hover { background: rgba(255,255,255,.1); color: #fff; }
+    .sbtn.pulse { animation: micpulse 1.4s ease-in-out infinite; }
+    @keyframes micpulse { 50% { opacity: .45; } }
     .sbtn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
     .sbtn svg { stroke: currentColor; }
     .smitem .rank { display: inline-block; width: 16px; color: var(--accent); }

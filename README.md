@@ -53,4 +53,4 @@ Then open the **Hub** tab and say **"set up my projects"**. It writes a brief fo
 
 ## More settings
 
-Other `config.json` keys: `harness` (`"claude"`, `"crush"` or `"antigravity"`), `hub` (a different hub folder), and `focus` (project names to pin in ⌘K). Run `node test-hubs.js` and `node test-scaffold.js` to check the config and setup logic.
+Other `config.json` keys: `harness` (`"claude"`, `"crush"` or `"antigravity"`), `hub` (a different hub folder), `focus` (project names to pin in ⌘K), and `pinned` (folders kept at the top of the sidebar, e.g. `["~/notes"]`). Run `node test-hubs.js` and `node test-scaffold.js` to check the config and setup logic.

@@ -53,11 +53,14 @@ function loadConfig() {
   const contexts = groups.map(g => ({ title: g.title, group: g.title, dir: g.dir }))
   const rawHarness = cfg.harness === 'agy' ? 'antigravity' : cfg.harness
   const harness = ['claude', 'crush', 'antigravity'].includes(rawHarness) ? rawHarness : 'claude'
-  // where briefs, *timeline.md are looked up: the hub first, then the per-group
+  // where briefs and *timeline.md are looked up (pinned folders last, so their own timelines show): the hub first, then the per-group
   // `_hub` folders left over from the one-hub-per-group period (their files stayed put)
-  const briefDirs = [...new Set([hub, ...groups.map(g => path.join(g.dir, '_hub'))])]
+  // `pinned` (optional): folders listed above every group as projects, e.g. a personal notes folder
+  const pinned = (Array.isArray(cfg.pinned) ? cfg.pinned : []).filter(p => typeof p === 'string' && p.trim())
+    .map(p => ({ name: path.basename(expandHome(p)), dir: expandHome(p) }))
+  const briefDirs = [...new Set([hub, ...groups.map(g => path.join(g.dir, '_hub')), ...pinned.map(p => p.dir)])]
   const focus = Array.isArray(cfg.focus) ? cfg.focus.filter(f => typeof f === 'string') : []
-  return { groups, hub, contexts, briefDirs, harness, focus }
+  return { groups, hub, contexts, briefDirs, harness, focus, pinned }
 }
 const loadRoots = () => loadConfig().groups.map(g => g.dir)
 
@@ -94,8 +97,8 @@ function startEventServer() {
     req.on('end', () => {
       if (req.url === '/event') {
         try {
-          const { tab, event, message } = JSON.parse(body)
-          sendToWin('claude-event', Number(tab), String(event), String(message || ''))
+          const { tab, event, message, reply } = JSON.parse(body)
+          sendToWin('claude-event', Number(tab), String(event), String(message || ''), String(reply || ''))
         } catch {}
         res.writeHead(200); return res.end('ok')
       }
@@ -206,6 +209,39 @@ ipcMain.handle('create-project', (e, root, name) => {
 })
 
 ipcMain.handle('app-config', () => loadConfig())
+
+// ---------- voice calls: ElevenLabs Scribe (speech → text) + Eleven v3 (text → speech) ----------
+// key + voice from config.json `elevenlabs: { apiKey, voiceId }` or ELEVENLABS_API_KEY
+function elevenlabs() {
+  let el = {}
+  try { el = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')).elevenlabs || {} } catch {}
+  const key = el.apiKey || process.env.ELEVENLABS_API_KEY
+  if (!key) throw new Error('No ElevenLabs key: add "elevenlabs": { "apiKey": "..." } to config.json')
+  return { key, voice: el.voiceId || 'JBFqnCBsd6RMkjVDRZzb' } // George
+}
+async function elFetch(url, opts) {
+  const res = await fetch('https://api.elevenlabs.io' + url, opts)
+  if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`)
+  return res
+}
+ipcMain.handle('stt', async (e, audio, type) => {
+  const { key } = elevenlabs()
+  const form = new FormData()
+  form.append('model_id', 'scribe_v2')
+  form.append('tag_audio_events', 'false')
+  form.append('file', new Blob([audio], { type }), 'speech.webm')
+  const res = await elFetch('/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': key }, body: form })
+  return (await res.json()).text || ''
+})
+ipcMain.handle('tts', async (e, text) => {
+  const { key, voice } = elevenlabs()
+  const res = await elFetch(`/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
+    method: 'POST',
+    headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, model_id: 'eleven_v3' }),
+  })
+  return Buffer.from(await res.arrayBuffer())
+})
 ipcMain.on('relaunch', () => { app.relaunch(); app.quit() }) // language switch; will-quit kills the ptys
 
 // ---------- first-run setup: no config.json yet → the renderer shows the setup screen ----------

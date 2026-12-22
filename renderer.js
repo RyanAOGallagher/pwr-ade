@@ -8,6 +8,7 @@ const fs = require('fs')
 // main.js owns the config parsing (loadConfig there); filled before anything renders, refreshed on focus.
 let HUB = '' // folder of the one PM session
 let BRIEFS = [] // folders holding briefs, *timeline.md: the hub first, then the groups' `_hub`
+let PINNED = [] // [{ name, dir }] config.json `pinned` folders, listed above every group
 let CTXS = [] // [{ title, dir, group }] folders the sidebar switcher browses, one per group
 // ponytail: a project name in two groups resolves to the first folder listed
 const briefPath = name => BRIEFS.map(d => path.join(d, name + '.md')).find(f => fs.existsSync(f))
@@ -48,7 +49,7 @@ const KO = {
   'Open plain terminal in {dir}': '{dir}에서 터미널 열기', 'New project in {dir}': '{dir}에 새 프로젝트', 'New project name': '새 프로젝트 이름',
   'New and resumed sessions run {cli}. Click to switch CLI. Running tabs keep their own CLI.': '새 세션과 이어하는 세션은 {cli}로 실행됩니다. 클릭해서 CLI를 바꾸세요. 실행 중인 탭은 그대로 유지됩니다.',
   'Brief': '브리프', 'Files': '파일', 'No brief yet. Ask the Hub to create one.': '아직 브리프가 없습니다. 허브에게 만들어 달라고 하세요.',
-  'Empty folder': '빈 폴더', 'Open in Finder': 'Finder에서 열기', 'Set a run command': '실행 명령 설정',
+  'Empty folder': '빈 폴더', 'No projects in {dir}': '{dir}에 프로젝트가 없습니다', 'Open in Finder': 'Finder에서 열기', 'Set a run command': '실행 명령 설정',
   'Run: {cmd}\nRight-click to change': '실행: {cmd}\n오른쪽 클릭으로 변경', 'Run command, e.g. npm run dev': '실행 명령 (예: npm run dev)',
   'Terminal name': '터미널 이름', 'Unsaved · ⌘S': '저장 안 됨 · ⌘S', 'Save failed: {err}': '저장 실패: {err}', 'Close {name} without saving?': '{name}을(를) 저장하지 않고 닫을까요?',
   'Bookmarks': '북마크', 'Bookmark current page': '현재 페이지 북마크', 'Running on localhost': 'localhost에서 실행 중', 'Nothing listening on localhost': 'localhost에서 실행 중인 서버 없음',
@@ -335,9 +336,10 @@ function setStatus(id, status) {
   updateBadge()
 }
 
-ipcRenderer.on('claude-event', (e, id, event, message) => {
+ipcRenderer.on('claude-event', (e, id, event, message, reply) => {
   const t = tabs.get(id)
   if (!t || t.dead) return
+  if (call?.tab === id) callEvent(event, message, reply)
   if (event === 'notification') {
     setStatus(id, 'attention')
     ipcRenderer.send('notify', id, `${t.title} needs you`, message || `${harnessName()} is waiting for input`)
@@ -348,6 +350,117 @@ ipcRenderer.on('claude-event', (e, id, event, message) => {
     ipcRenderer.send('notify', id, `${t.title} finished`, message || `${harnessName()} is done and idle`)
   }
 })
+
+// ---------- voice call: mic → Scribe → typed into the tab; Stop hook reply → Eleven v3 → speaker ----------
+let call = null // { tab, stream, ctx, analyser, rec, audio }
+let micEl = null
+const VAD_LEVEL = 6       // mic RMS (0–128) that counts as speech; raise it if room noise keeps the turn open
+const VAD_SILENCE = 1200  // ms of quiet that ends your turn
+
+function setCallState(state) {
+  micEl.classList.toggle('on', !!call)
+  micEl.classList.toggle('pulse', state === 'listening')
+  micEl.title = call ? tr('Voice call: {state} (click to hang up)', { state: tr(state) }) : tr('Start a voice call with the focused Claude tab')
+}
+
+async function startCall() {
+  const tab = paneTab[focusedPane], t = tabs.get(tab)
+  if (!t || t.kind !== 'term' || t.shell || t.dead) return ipcRenderer.send('notify', tab, tr('Voice call'), tr('Focus a Claude tab first'))
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+  const ctx = new AudioContext(), analyser = ctx.createAnalyser()
+  ctx.createMediaStreamSource(stream).connect(analyser)
+  call = { tab, stream, ctx, analyser }
+  listen()
+}
+
+function hangUp() {
+  if (!call) return
+  const c = call
+  call = null
+  c.rec?.state === 'recording' && c.rec.stop()
+  c.audio?.pause()
+  c.stream.getTracks().forEach(tr => tr.stop())
+  c.ctx.close()
+  setCallState()
+}
+
+function callError(err) {
+  const tab = call?.tab
+  hangUp()
+  ipcRenderer.send('notify', tab, tr('Voice call ended'), String(err.message || err))
+}
+
+// record until VAD_SILENCE of quiet after speech, then transcribe and type it into the tab
+function listen() {
+  if (!call) return
+  const rec = new MediaRecorder(call.stream), chunks = [], buf = new Uint8Array(call.analyser.fftSize)
+  let spoke = false, quietSince = performance.now()
+  const started = quietSince
+  call.rec = rec
+  rec.ondataavailable = e => chunks.push(e.data)
+  rec.onstop = async () => {
+    if (!call || call.rec !== rec) return // hung up
+    if (!spoke) return listen() // 30 s of nothing: start a fresh clip instead of growing this one
+    setCallState('transcribing')
+    try {
+      const blob = new Blob(chunks, { type: rec.mimeType })
+      const text = (await ipcRenderer.invoke('stt', new Uint8Array(await blob.arrayBuffer()), rec.mimeType)).trim()
+      if (!call) return
+      if (!text) return listen()
+      ipcRenderer.send('pty-input', call.tab, text)
+      setTimeout(() => call && ipcRenderer.send('pty-input', call.tab, '\r'), 150) // separate write, or Claude reads it as a pasted newline
+      setCallState('thinking')
+    } catch (err) { callError(err) }
+  }
+  rec.start()
+  setCallState('listening')
+  const tick = () => {
+    if (call?.rec !== rec) return
+    call.analyser.getByteTimeDomainData(buf)
+    let sum = 0
+    for (const v of buf) sum += (v - 128) ** 2
+    const now = performance.now()
+    if (Math.sqrt(sum / buf.length) > VAD_LEVEL) { spoke = true; quietSince = now }
+    if ((spoke && now - quietSince > VAD_SILENCE) || (!spoke && now - started > 30000)) return rec.stop()
+    setTimeout(tick, 50) // not rAF: that pauses when the window is hidden
+  }
+  tick()
+}
+
+// what the voice reads: prose only, no code or markdown punctuation
+function speakable(md) {
+  const text = md
+    .replace(/```[\s\S]*?```/g, ' (code omitted) ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*[#>|-]+\s*/gm, '')
+    .replace(/[*_~]/g, '')
+    .replace(/\s+/g, ' ').trim()
+  if (text.length <= 3000) return text // Eleven v3's per-request cap is higher; long answers are no fun to listen to anyway
+  return text.slice(0, 3000).replace(/[^.!?]*$/, '') + ' The rest is on screen.'
+}
+
+async function speak(text) {
+  setCallState('speaking')
+  try {
+    const mp3 = await ipcRenderer.invoke('tts', text)
+    if (!call) return
+    const url = URL.createObjectURL(new Blob([mp3], { type: 'audio/mpeg' }))
+    call.audio = new Audio(url)
+    await call.audio.play()
+    await new Promise(r => { call.audio.onended = call.audio.onpause = r })
+    URL.revokeObjectURL(url)
+  } catch (err) { return callError(err) }
+  listen()
+}
+
+function callEvent(event, message, reply) {
+  if (event === 'notification' && !/permission/i.test(message)) return // the 60 s "waiting for your input" nag: you're already on the call
+  const rec = call.rec
+  call.rec = null // stops the VAD loop; drop the clip so Claude's own voice isn't transcribed
+  if (rec?.state === 'recording') rec.stop()
+  speak(event === 'stop' ? speakable(reply) || tr('Done.') : message)
+}
 
 ipcRenderer.on('activate-tab', (e, id) => activate(id))
 
@@ -1196,6 +1309,82 @@ function showTimeline() {
   document.body.append(ov)
 }
 
+// ---------- API keys ----------
+// One manager for the whole app over ~/.secrets/keys.env (same file the `keys` CLI and scripts read).
+// Format: header comments, blank line, then per key: its note as comment lines, then KEY=value.
+// The file lives outside this (public) repo on purpose; values stay in this window, never sent anywhere.
+const KEYS_FILE = path.join(os.homedir(), '.secrets', 'keys.env')
+function readKeys() {
+  let lines = []
+  try { lines = fs.readFileSync(KEYS_FILE, 'utf8').split('\n') } catch {}
+  const head = [], keys = []
+  let note = [], i = 0
+  if (lines[0]?.startsWith('#') && lines.includes('')) while (lines[i] !== '') head.push(lines[i++]) // header block
+  for (; i < lines.length; i++) {
+    const l = lines[i]
+    if (l.startsWith('#')) note.push(l.replace(/^# ?/, ''))
+    else if (l.includes('=')) { const k = l.indexOf('='); keys.push({ name: l.slice(0, k), value: l.slice(k + 1), note: note.join(' · ') }); note = [] }
+    else note = []
+  }
+  return { head, keys }
+}
+function writeKeys({ head, keys }) {
+  const out = [...head, ...(head.length ? [''] : [])]
+  for (const k of keys) { if (k.note) out.push('# ' + k.note); out.push(`${k.name}=${k.value}`, '') }
+  fs.mkdirSync(path.dirname(KEYS_FILE), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(KEYS_FILE, out.join('\n'), { mode: 0o600 })
+  fs.chmodSync(KEYS_FILE, 0o600)
+}
+const maskKey = v => v.length > 8 ? v.slice(0, 4) + '…' + v.slice(-2) : '••••'
+
+function showKeys() {
+  if (document.getElementById('tlov')) return
+  const ov = document.createElement('div')
+  ov.id = 'tlov'
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close() } }
+  const close = () => { ov.remove(); removeEventListener('keydown', onKey, true) }
+  addEventListener('keydown', onKey, true)
+  ov.onclick = e => { if (e.target === ov) close() }
+  const panel = Object.assign(document.createElement('div'), { className: 'tlpanel keyspanel' })
+  ov.append(panel)
+  document.body.append(ov)
+  const shown = new Set()
+  let editing = null, msg = ''
+  const btn = (icon, title, act, i) => `<span class="kbtn" data-act="${act}" data-i="${i}" title="${title}">${lucide(icon, 13)}</span>`
+  const field = (cls, ph, val = '') => `<input class="kin ${cls}" placeholder="${ph}" spellcheck="false" value="${esc(val).replace(/"/g, '&quot;')}">`
+  const paint = () => {
+    const data = readKeys()
+    let html = `<div class="tlhead"><span>${tr('API keys')}</span><span class="tlx" title="${tr('Close (Esc)')}">✕</span></div>`
+    html += `<div class="kpath">${esc(KEYS_FILE.replace(os.homedir(), '~'))} · ${tr('one file for every project; scripts and the keys command read it')}</div><table class="tltable keystable">`
+    data.keys.forEach((k, i) => {
+      if (editing === i) html += `<tr><td class="pj">${esc(k.name)}</td><td>${field('kval', tr('value'), k.value)}</td><td>${field('knote', tr('note: where it is from / used'), k.note)}</td><td class="kacts">${btn('check', tr('Save'), 'save', i)}${btn('x', tr('Cancel'), 'cancel', i)}</td></tr>`
+      else html += `<tr><td class="pj">${esc(k.name)}</td><td class="kv">${esc(shown.has(i) ? k.value : maskKey(k.value))}</td><td class="kn">${esc(k.note)}</td><td class="kacts">${btn(shown.has(i) ? 'eye-off' : 'eye', tr('Show / hide'), 'eye', i)}${btn('copy', tr('Copy'), 'copy', i)}${btn('pencil', tr('Edit'), 'edit', i)}${btn('trash-2', tr('Delete'), 'del', i)}</td></tr>`
+    })
+    html += `<tr class="kadd"><td>${field('kname', 'NAME_API_KEY')}</td><td>${field('kval', tr('value'))}</td><td>${field('knote', tr('note: where it is from / used'))}</td><td class="kacts">${btn('plus', tr('Add'), 'add', -1)}</td></tr></table><div class="kmsg">${esc(msg)}</div>`
+    panel.innerHTML = html
+    panel.querySelector('.tlx').onclick = close
+    panel.querySelectorAll('.kbtn').forEach(b => b.onclick = () => act(b.dataset.act, +b.dataset.i, b.closest('tr'), data))
+  }
+  const act = (what, i, row, data) => {
+    const val = c => row.querySelector('.' + c)?.value.trim() ?? ''
+    msg = ''
+    if (what === 'eye') shown.has(i) ? shown.delete(i) : shown.add(i)
+    if (what === 'copy') { clipboard.writeText(data.keys[i].value); msg = tr('{name} copied', { name: data.keys[i].name }) }
+    if (what === 'edit') editing = i
+    if (what === 'cancel') editing = null
+    if (what === 'save') { Object.assign(data.keys[i], { value: val('kval'), note: val('knote') }); writeKeys(data); editing = null; msg = tr('saved') }
+    if (what === 'del' && confirm(tr('Delete {name}?', { name: data.keys[i].name }))) { data.keys.splice(i, 1); writeKeys(data); shown.clear(); msg = tr('deleted') }
+    if (what === 'add') {
+      const name = val('kname').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+      if (!name || !val('kval')) msg = tr('name and value needed')
+      else if (data.keys.some(k => k.name === name)) msg = tr('{name} already exists: edit it instead', { name })
+      else { data.keys.push({ name, value: val('kval'), note: val('knote') }); writeKeys(data); msg = tr('{name} added', { name }) }
+    }
+    paint()
+  }
+  paint()
+}
+
 // tab id of a project's open chat, most recently shown first; undefined if none
 const openChat = dir => [...mru, ...tabs.keys()].find(id => {
   const t = tabs.get(id)
@@ -1220,6 +1409,42 @@ function newProjectInput(head, root) {
   inp.oninput = () => inp.classList.remove('bad')
   head.after(inp)
   inp.focus()
+}
+
+// one project row: click goes to its open chat or asks resume vs new; hover for new session / terminal
+function projRow(p, pinned = false) {
+  const chat = openChat(p.dir)
+  const el = document.createElement('div')
+  el.className = 'proj' + (chat != null ? ' open' : '')
+  el.title = p.name
+  const lbl = document.createElement('span')
+  lbl.className = 'name'
+  lbl.textContent = p.name
+  el.append(lbl)
+  const dl = briefDeadline(p.name)
+  if (dl) {
+    const d = document.createElement('span')
+    d.className = 'dday' + (dl.days <= 14 ? ' soon' : '')
+    d.textContent = dl.days ? `D-${dl.days}` : 'D-day'
+    d.title = `${dl.date} ${dl.what}`.trim()
+    el.append(d)
+  }
+  const sh = document.createElement('span')
+  sh.className = 'sh'
+  sh.innerHTML = lucide('terminal', 12)
+  sh.title = tr('Open plain terminal here')
+  sh.onclick = e => { e.stopPropagation(); openTab(p.name + ' ❯', p.dir, { shell: true, group: p.name }) }
+  // another session in the same project, even if one is already open (tabs share the project's group)
+  const ns = document.createElement('span')
+  ns.className = 'sh'
+  ns.innerHTML = lucide('message-square-plus', 12)
+  ns.title = tr('New session here')
+  ns.onclick = e => { e.stopPropagation(); openTab(p.name, p.dir, { group: p.name }) }
+  el.append(ns, sh)
+  // open chat: go to it; otherwise ask resume vs new
+  el.onclick = () => chat != null ? activate(chat) : sessionMenu(el, p.name, p.dir)
+  if (pinned) { el.classList.add('pinned'); lbl.insertAdjacentHTML('beforebegin', `<span class="pin">${lucide('pin', 11)}</span>`) }
+  return el
 }
 
 function renderProjects(sections) {
@@ -1247,44 +1472,15 @@ function renderProjects(sections) {
     add.onclick = () => newProjectInput(head, sec.dir)
     head.append(sh, add)
   }
+  // config.json `pinned`: folders kept at the top of every group's list, outside any group
+  for (const p of PINNED) projlist.appendChild(projRow(p, true))
+  if (PINNED.length) projlist.appendChild(Object.assign(document.createElement('div'), { className: 'pinsep' }))
   projlist.appendChild(head)
 
   if (!sec) return // group folder missing or empty
   // projects with an open chat first, then most recently opened/edited (mtime of folder + immediate children, incl. .git)
-  for (const p of [...sec.projects].sort((a, b) => (openChat(b.dir) != null) - (openChat(a.dir) != null) || (b.mtime || 0) - (a.mtime || 0))) {
-    const chat = openChat(p.dir)
-    const el = document.createElement('div')
-    el.className = 'proj' + (chat != null ? ' open' : '')
-    el.title = p.name
-    const lbl = document.createElement('span')
-    lbl.className = 'name'
-    lbl.textContent = p.name
-    el.append(lbl)
-    const dl = briefDeadline(p.name)
-    if (dl) {
-      const d = document.createElement('span')
-      d.className = 'dday' + (dl.days <= 14 ? ' soon' : '')
-      d.textContent = dl.days ? `D-${dl.days}` : 'D-day'
-      d.title = `${dl.date} ${dl.what}`.trim()
-      el.append(d)
-    }
-    const sh = document.createElement('span')
-    sh.className = 'sh'
-    sh.innerHTML = lucide('terminal', 12)
-    sh.title = tr('Open plain terminal here')
-    sh.onclick = e => { e.stopPropagation(); openTab(p.name + ' ❯', p.dir, { shell: true, group: p.name }) }
-    // another session in the same project, even if one is already open (tabs share the project's group)
-    const ns = document.createElement('span')
-    ns.className = 'sh'
-    ns.innerHTML = lucide('message-square-plus', 12)
-    ns.title = tr('New session here')
-    ns.onclick = e => { e.stopPropagation(); openTab(p.name, p.dir, { group: p.name }) }
-    el.append(ns, sh)
-    // open chat: go to it; otherwise ask resume vs new
-    el.onclick = () => chat != null ? activate(chat) : sessionMenu(el, p.name, p.dir)
-    projlist.appendChild(el)
-  }
-  if (!sec.projects.length) projlist.insertAdjacentHTML('beforeend', '<div class="bnone">No projects in ' + esc(sec.dir) + '</div>')
+  for (const p of [...sec.projects].sort((a, b) => (openChat(b.dir) != null) - (openChat(a.dir) != null) || (b.mtime || 0) - (a.mtime || 0))) projlist.appendChild(projRow(p))
+  if (!sec.projects.length) projlist.insertAdjacentHTML('beforeend', `<div class="bnone">${esc(tr('No projects in {dir}', { dir: sec.dir }))}</div>`)
 }
 
 
@@ -1544,6 +1740,7 @@ async function init() {
   HUB = cfg.hub
   BRIEFS = cfg.briefDirs
   CTXS = cfg.contexts
+  PINNED = cfg.pinned
   harness = cfg.harness
   document.title = APP_NAME
   hubBtn.innerHTML = lucide(HUB_ICON, 16) + `<span>${tr('Hub')}</span>`
@@ -1581,7 +1778,12 @@ async function init() {
   gearEl.innerHTML = lucide('settings-2', 14)
   gearEl.title = tr('Settings')
   gearEl.onclick = () => menuEl?.anchor === gearEl ? closeMenu() : settingsMenu(gearEl)
-  foot.append(newEl, harnessRow, gearEl)
+  const keysEl = document.createElement('span')
+  keysEl.className = 'footbtn gear'
+  keysEl.innerHTML = lucide('key-round', 14)
+  keysEl.title = tr('API keys')
+  keysEl.onclick = showKeys
+  foot.append(newEl, harnessRow, keysEl, gearEl)
 
   // toolbar: ⌘K search field + one capsule of tools
   const tabrow = document.getElementById('tabrow')
@@ -1601,6 +1803,8 @@ async function init() {
     return b
   }
   tool('calendar', tr('Calendar: hub *timeline.md files + brief **Deadline:** lines'), () => showTimeline())
+  micEl = tool('mic', '', () => (call ? hangUp() : startCall().catch(callError)))
+  setCallState()
   workEl = tool('briefcase', tr('Work mode: show only tabs and projects from the Work group'), () => {
     workMode = !workMode
     try { localStorage.setItem(WORK_KEY, workMode ? '1' : '0') } catch {}

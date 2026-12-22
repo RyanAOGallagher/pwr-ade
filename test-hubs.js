@@ -31,6 +31,12 @@ assert.deepStrictEqual(cfg.contexts, [
 // briefs are looked up in the hub first, then each group's _hub
 assert.deepStrictEqual(cfg.briefDirs, [H('Desktop/projects/_hub'), H('Desktop/work/_hub')])
 
+// pinned folders: listed by folder name, and their own briefs/timelines are read last
+const pin = load(JSON.stringify({ groups: [{ title: 'P', path: '~/p' }], pinned: ['~/Desktop/life', 3, ''] }))
+assert.deepStrictEqual(pin.pinned, [{ name: 'life', dir: H('Desktop/life') }])
+assert.strictEqual(pin.briefDirs[pin.briefDirs.length - 1], H('Desktop/life'))
+assert.deepStrictEqual(cfg.pinned, [])
+
 // unreadable config still yields a usable hub
 assert.ok(load('not json').hub)
 

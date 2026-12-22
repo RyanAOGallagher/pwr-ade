@@ -20,6 +20,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleExecutable</key><string>launcher</string>
   <!-- the launcher itself stays out of the Dock; Electron provides the real Dock icon -->
   <key>LSUIElement</key><true/>
+  <!-- Claude Code's /voice records through this app's mic permission -->
+  <key>NSMicrophoneUsageDescription</key><string>Voice dictation in Claude Code sessions (/voice)</string>
 </dict>
 </plist>
 EOF

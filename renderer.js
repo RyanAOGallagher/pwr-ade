@@ -1,4 +1,4 @@
-const { ipcRenderer, clipboard, shell: electronShell } = require('electron')
+const { ipcRenderer, clipboard, shell: electronShell, webFrame } = require('electron')
 const { Terminal } = require('@xterm/xterm')
 const { FitAddon } = require('@xterm/addon-fit')
 const os = require('os')
@@ -88,6 +88,8 @@ function setTheme(next) {
   document.documentElement.dataset.theme = next
   try { localStorage.setItem(THEME_KEY, next) } catch {}
   refreshUserMsg()
+  placeLights()
+  applyLayout()
   requestAnimationFrame(placeThumb) // segment widths can shift with the font
 }
 
@@ -997,7 +999,19 @@ ipcRenderer.on('pty-exit', (e, id, code) => {
   t.term.write(`\r\n\x1b[90m[${tr('session ended')} (${code})] - ${tr(t.pinned ? 'click the Hub tab to start a new one' : 'close the tab or open a new one')}\x1b[0m\r\n`)
 })
 
-window.addEventListener('resize', applyLayout)
+// Page zoom scales the page but not the native traffic lights: centre them on the
+// top row, and give the CSS their right edge in zoomed px.
+const LIGHTS = { x: 24, width: 54, height: 16 }
+let lightsY = null
+function placeLights() {
+  const zoom = webFrame.getZoomFactor()
+  document.documentElement.style.setProperty('--lights', (LIGHTS.x + LIGHTS.width) / zoom + 'px')
+  const row = document.getElementById('tabrow').getBoundingClientRect()
+  const y = Math.max(0, Math.round((row.top + row.height / 2) * zoom - LIGHTS.height / 2))
+  if (y !== lightsY) ipcRenderer.send('lights', { x: LIGHTS.x, y: lightsY = y })
+}
+placeLights()
+window.addEventListener('resize', () => { placeLights(); applyLayout() }) // zooming fires resize too
 
 // ---------- sidebar ----------
 

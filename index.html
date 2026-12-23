@@ -61,11 +61,11 @@
       -webkit-app-region: drag;
     }
     body.nosidebar #sidebar { display: none; }
-    body.nosidebar #tabrow { padding-left: 76px; } /* the traffic lights now sit over the tab row */
-    :root[data-theme='classic'] body.nosidebar #tabrow { padding-left: 86px; }
-    /* app name, just right of the traffic lights (main.js trafficLightPosition {24,24}) */
+    body.nosidebar #tabrow { padding-left: var(--lights); } /* the traffic lights now sit over the tab row */
+    :root[data-theme='classic'] body.nosidebar #tabrow { padding-left: calc(var(--lights) + 8px); }
+    /* app name, just right of the traffic lights (--lights: their right edge, set by placeLights) */
     .appname {
-      position: absolute; top: 9px; left: 60px; line-height: 16px;
+      position: absolute; top: 11px; left: calc(var(--lights) - 3px); line-height: 16px;
       font-size: 14px; font-weight: 800; font-style: italic; letter-spacing: -.03em; color: #fff; pointer-events: none;
     }
     .appname span { color: var(--accent); }
@@ -567,7 +567,7 @@
       background: #191a1d; border: none; border-right: 1px solid #26272b; border-radius: 0;
       box-shadow: none; backdrop-filter: none;
     }
-    :root[data-theme='classic'] .appname { color: #ddd; top: 20px; left: 71px; }
+    :root[data-theme='classic'] .appname { color: #ddd; top: 12px; left: calc(var(--lights) + 8px); }
     :root[data-theme='classic'] #hubbtn { background: #111214; border-color: #26272b; color: #777; }
     :root[data-theme='classic'] #hubbtn:hover, :root[data-theme='classic'] #hubbtn.on { color: #fff; }
     :root[data-theme='classic'] #hubbtn.on { background: #2c2d33; }

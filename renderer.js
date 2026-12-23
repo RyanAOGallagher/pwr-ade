@@ -1001,6 +1001,13 @@ window.addEventListener('resize', applyLayout)
 
 // ---------- sidebar ----------
 
+function toggleSidebar() {
+  closeMenu()
+  document.body.classList.toggle('nosidebar')
+  applyLayout()
+  placeThumb() // can't be measured while hidden
+}
+
 // Clicking a project asks resume-vs-new via a tiny popover anchored to the row
 let menuEl = null
 function closeMenu() { menuEl?.remove(); menuEl = null }
@@ -1115,6 +1122,13 @@ function openPalette() {
 // ⌘K from anywhere, even with a terminal focused (capture phase runs before xterm)
 addEventListener('keydown', e => {
   if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); openPalette() }
+}, true)
+// ⌘B shows/hides the sidebar; e.code because e.key is a Hangul letter with a Korean input source
+addEventListener('keydown', e => {
+  if (e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyB') {
+    e.preventDefault(); e.stopPropagation()
+    if (!e.repeat) toggleSidebar()
+  }
 }, true)
 window.addEventListener('mousedown', e => { if (menuEl && !menuEl.contains(e.target) && !menuEl.anchor?.contains(e.target)) closeMenu() }, true)
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu() })

@@ -1015,9 +1015,16 @@ window.addEventListener('resize', () => { placeLights(); applyLayout() }) // zoo
 
 // ---------- sidebar ----------
 
+// the app name sits in the sidebar, or in the tab row while the sidebar is hidden
+function placeAppName() {
+  if (!appNameEl) return // still on the setup screen
+  document.getElementById(document.body.classList.contains('nosidebar') ? 'tabrow' : 'sidebar').prepend(appNameEl)
+}
+
 function toggleSidebar() {
   closeMenu()
   document.body.classList.toggle('nosidebar')
+  placeAppName()
   applyLayout()
   placeThumb() // can't be measured while hidden
 }
@@ -1796,7 +1803,7 @@ async function init() {
   newEl.title = tr('New terminal or browser tab')
   newEl.onclick = () => menuEl?.anchor === newEl ? closeMenu() : newMenu(newEl)
   appNameEl = Object.assign(document.createElement('div'), { className: 'appname' })
-  document.getElementById('sidebar').appendChild(appNameEl)
+  placeAppName()
   harnessRow = document.createElement('span')
   harnessRow.className = 'footbtn harness'
   harnessRow.onclick = () => menuEl?.anchor === harnessRow ? closeMenu() : harnessMenu(harnessRow)

@@ -654,6 +654,11 @@ function openTab(title, cwd, opts = {}) {
       if (ev.type === 'keydown') ipcRenderer.send('pty-input', id, '\x1b\r')
       return false
     }
+    // xterm sends nothing for ⌘←/⌘→; ^A/^E are line start/end in Claude Code and shells
+    if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && ev.metaKey && !ev.shiftKey && !ev.ctrlKey && !ev.altKey) {
+      if (ev.type === 'keydown') { ev.preventDefault(); ipcRenderer.send('pty-input', id, ev.key === 'ArrowLeft' ? '\x01' : '\x05') }
+      return false
+    }
     return true
   })
   const fit = new FitAddon()

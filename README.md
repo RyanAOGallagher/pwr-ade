@@ -37,6 +37,7 @@ Then open the **Hub** tab and say **"set up my projects"**. It writes a brief fo
 
 ## Tips
 
+- A project's **Chats** can be sorted into groups. Click the circle next to a chat or a group when you're finished with it: it moves out of the way, and a new message brings it back. Drag groups and chats to put them in your own order, or drop a chat on another group to move it there.
 - Hover a project for a **new session** or a **terminal** there.
 - **⌘K** searches projects.
 - **⌘B** hides or shows the sidebar.
@@ -54,4 +55,4 @@ Then open the **Hub** tab and say **"set up my projects"**. It writes a brief fo
 
 ## More settings
 
-Other `config.json` keys: `harness` (`"claude"`, `"crush"` or `"antigravity"`), `hub` (a different hub folder), `focus` (project names to pin in ⌘K), and `pinned` (folders kept at the top of the sidebar, e.g. `["~/notes"]`). Run `node test-hubs.js` and `node test-scaffold.js` to check the config and setup logic.
+Other `config.json` keys: `harness` (`"claude"`, `"crush"` or `"antigravity"`), `hub` (a different hub folder), `focus` (project names to pin in ⌘K), and `pinned` (folders kept at the top of the sidebar, e.g. `["~/notes"]`). Chat groups and done marks are kept in `chats.json`. Run `node test-hubs.js`, `node test-scaffold.js` and `node test-chats.js` to check the config, setup and chat logic.

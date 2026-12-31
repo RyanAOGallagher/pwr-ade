@@ -3,6 +3,7 @@ icon-picker.html
 nohup.out
 .DS_Store
 config.json
+chats.json*
 builds/
 ui-ideas.html
 _hub/

@@ -5,6 +5,7 @@ const path = require('path')
 const fs = require('fs')
 const http = require('http')
 const pty = require('node-pty')
+const { listChats, UUID } = require('./chats')
 const { scaffoldHub, scaffoldProject, addNotifyHooks } = require('./scaffold')
 
 // Sidebar groups, user-editable via config.json in the repo root (auto-created on first launch):
@@ -97,8 +98,8 @@ function startEventServer() {
     req.on('end', () => {
       if (req.url === '/event') {
         try {
-          const { tab, event, message, reply } = JSON.parse(body)
-          sendToWin('claude-event', Number(tab), String(event), String(message || ''), String(reply || ''))
+          const { tab, event, message, reply, session } = JSON.parse(body)
+          sendToWin('claude-event', Number(tab), String(event), String(message || ''), String(reply || ''), String(session || ''))
         } catch {}
         res.writeHead(200); return res.end('ok')
       }
@@ -209,6 +210,7 @@ ipcMain.handle('create-project', (e, root, name) => {
 })
 
 ipcMain.handle('app-config', () => loadConfig())
+ipcMain.handle('list-chats', (e, dir) => listChats(dir))
 
 // ---------- voice calls: ElevenLabs Scribe (speech → text) + Eleven v3 (text → speech) ----------
 // key + voice from config.json `elevenlabs: { apiKey, voiceId }` or ELEVENLABS_API_KEY
@@ -277,11 +279,17 @@ ipcMain.handle('set-harness', (e, h) => {
   return harness
 })
 
-ipcMain.handle('spawn', (e, id, cwd, cols, rows, mode = 'agent', requestedHarness) => {
+// Claude tabs of a project are tied to one saved chat: `chat` is the id to start or resume, or 'last'
+// for the latest one. Returns the id the tab got, null if there's none to know.
+ipcMain.handle('spawn', (e, id, cwd, cols, rows, mode = 'agent', requestedHarness, chat = null) => {
   const shell = process.env.SHELL || '/bin/zsh'
   const harness = resolveHarness(requestedHarness) || loadConfig().harness
   const spec = HARNESSES[harness] || HARNESSES.claude
-  const command = mode === 'resume' ? spec.resume : spec.cmd
+  let command = mode === 'resume' ? spec.resume : spec.cmd
+  const last = chat === 'last'
+  if (last) chat = listChats(cwd)[0]?.id
+  if (harness !== 'claude' || mode === 'shell' || !UUID.test(chat || '')) chat = null
+  if (chat) command = mode === 'resume' ? `claude --resume ${chat}` + (last ? ' || claude' : '') : `claude --session-id ${chat}`
   // login+interactive shell so PATH and aliases resolve even when launched from Finder
   const args = mode === 'shell' ? ['-l'] : ['-l', '-i', '-c', command]
   const p = pty.spawn(shell, args, {
@@ -307,6 +315,7 @@ ipcMain.handle('spawn', (e, id, cwd, cols, rows, mode = 'agent', requestedHarnes
   })
   p.onExit(({ exitCode }) => sendToWin('pty-exit', id, exitCode))
   ptys.set(id, p)
+  return chat
 })
 
 ipcMain.on('pty-input', (e, id, data) => ptys.get(id)?.write(data))

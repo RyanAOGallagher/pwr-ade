@@ -4,6 +4,7 @@ const { FitAddon } = require('@xterm/addon-fit')
 const os = require('os')
 const path = require('path')
 const fs = require('fs')
+const chats = require('./chats')
 
 // main.js owns the config parsing (loadConfig there); filled before anything renders, refreshed on focus.
 let HUB = '' // folder of the one PM session
@@ -49,6 +50,13 @@ const KO = {
   'Open plain terminal in {dir}': '{dir}에서 터미널 열기', 'New project in {dir}': '{dir}에 새 프로젝트', 'New project name': '새 프로젝트 이름',
   'New and resumed sessions run {cli}. Click to switch CLI. Running tabs keep their own CLI.': '새 세션과 이어하는 세션은 {cli}로 실행됩니다. 클릭해서 CLI를 바꾸세요. 실행 중인 탭은 그대로 유지됩니다.',
   'Brief': '브리프', 'Files': '파일', 'No brief yet. Ask the Hub to create one.': '아직 브리프가 없습니다. 허브에게 만들어 달라고 하세요.',
+  'Chats': '채팅', 'Done': '완료', 'Not grouped': '그룹 없음', 'New chat': '새 채팅', 'New group': '새 그룹', 'New group…': '새 그룹…', 'Group name': '그룹 이름',
+  'New chat in this group': '이 그룹에 새 채팅', 'Mark as done': '완료로 표시', 'Mark as ongoing': '진행 중으로 표시', 'Reopen with its group': '그룹과 함께 다시 열기',
+  'Mark group as done': '그룹을 완료로 표시', 'Mark group as ongoing': '그룹을 진행 중으로 표시', 'Mark all as done': '모두 완료로 표시',
+  'Rename group': '그룹 이름 바꾸기', 'Remove group': '그룹 삭제', 'Move to group': '그룹으로 이동', 'Undo': '실행 취소',
+  'Chat marked as done': '채팅을 완료로 표시했습니다', 'Chat moved to Done': '채팅을 완료로 옮겼습니다', 'Group moved to Done': '그룹을 완료로 옮겼습니다', 'Chats moved to Done': '채팅을 완료로 옮겼습니다', 'Group removed': '그룹을 삭제했습니다', 'Chat moved': '채팅을 옮겼습니다',
+  'Show {n} more': '{n}개 더 보기', '{n} done': '완료 {n}개', '{n} chats': '채팅 {n}개', '1 chat': '채팅 1개', 'No chats yet': '아직 채팅이 없습니다',
+  'now': '지금', '{n}m': '{n}분', '{n}h': '{n}시간', '{n}d': '{n}일', '{n}w': '{n}주',
   'Empty folder': '빈 폴더', 'No projects in {dir}': '{dir}에 프로젝트가 없습니다', 'Open in Finder': 'Finder에서 열기', 'Set a run command': '실행 명령 설정',
   'Run: {cmd}\nRight-click to change': '실행: {cmd}\n오른쪽 클릭으로 변경', 'Run command, e.g. npm run dev': '실행 명령 (예: npm run dev)',
   'Terminal name': '터미널 이름', 'Unsaved · ⌘S': '저장 안 됨 · ⌘S', 'Save failed: {err}': '저장 실패: {err}', 'Close {name} without saving?': '{name}을(를) 저장하지 않고 닫을까요?',
@@ -336,11 +344,14 @@ function setStatus(id, status) {
   t.status = status
   t.dot.className = 'dot' + (status ? ' ' + status : '')
   updateBadge()
+  chatView?.paint()
 }
 
-ipcRenderer.on('claude-event', (e, id, event, message, reply) => {
+ipcRenderer.on('claude-event', (e, id, event, message, reply, session) => {
   const t = tabs.get(id)
   if (!t || t.dead) return
+  if (t.project && session) t.session = session // loadChats checks it's a real chat first: a nested `claude -p` reports here too
+  chatView?.load()
   if (call?.tab === id) callEvent(event, message, reply)
   if (event === 'notification') {
     setStatus(id, 'attention')
@@ -674,8 +685,11 @@ function openTab(title, cwd, opts = {}) {
     tabEl.classList.add('hubtab')
     tabEl.title = title
   }
+  // project sessions know which saved chat they're on: a picked one, the latest, or a new id
+  const cli = opts.chat ? 'claude' : harness // saved chats are Claude's, whatever CLI is picked
+  const chat = opts.shell || !opts.group || cli !== 'claude' ? null : opts.chat || (opts.resume ? 'last' : crypto.randomUUID())
   tabs.set(id, { kind: 'term', term, fit, holder, tabEl, dot, title, dead: false, pinned: !!opts.pinned, status: null,
-    cwd, project: opts.group || null, shell: !!opts.shell, run: opts.run || null })
+    cwd, project: opts.group || null, shell: !!opts.shell, run: opts.run || null, chat: UUID.test(chat || '') ? chat : null })
   tabEl.oncontextmenu = e => { e.preventDefault(); toggleShare(id, label) }
   if (opts.shell) {
     const icon = document.createElement('span')
@@ -695,13 +709,18 @@ function openTab(title, cwd, opts = {}) {
   showInPane(focusedPane, id)
   fit.fit()
 
-  ipcRenderer.invoke('spawn', id, cwd, term.cols, term.rows, opts.shell ? 'shell' : opts.resume ? 'resume' : 'agent')
-    .then(() => opts.run && ipcRenderer.send('pty-input', id, opts.run + '\r')) // typed into the shell, so it stays open after Ctrl-C
+  ipcRenderer.invoke('spawn', id, cwd, term.cols, term.rows, opts.shell ? 'shell' : opts.resume ? 'resume' : 'agent', cli, chat)
+    .then(got => {
+      const t = tabs.get(id)
+      if (t && got) { t.chat = got; chatView?.paint() }
+      if (opts.run) ipcRenderer.send('pty-input', id, opts.run + '\r') // typed into the shell, so it stays open after Ctrl-C
+    })
   term.onData(d => {
     // Enter submits a prompt; any keypress while "attention" answers the prompt
     // (permission dialogs take a single key, no Enter) — either way Claude is working again.
     // Plain shell tabs get no status: nothing ever clears it (no Stop hook without claude).
     if (!opts.shell && (d.includes('\r') || tabs.get(id)?.status === 'attention')) setStatus(id, 'working')
+    if (chat && d.includes('\r')) for (const ms of [1500, 10000]) setTimeout(() => chatView?.load(), ms) // the message, then Claude's title for it
     ipcRenderer.send('pty-input', id, d)
   })
   term.onResize(({ cols, rows }) => ipcRenderer.send('pty-resize', id, cols, rows))
@@ -967,6 +986,7 @@ function closeTab(id, force = false) {
   tabs.delete(id)
   mru = mru.filter(x => x !== id)
   if (sidebarKey === 'list') renderProjects(lastSections) // its row loses the open mark
+  chatView?.paint()
   refillPanes()
   updateBadge()
   applyLayout()
@@ -1512,6 +1532,310 @@ function renderProjects(sections) {
 }
 
 
+// ---------- sidebar: a project's chats ----------
+// Claude's saved chats for the project in view, in the user's groups. A circle marks a chat or a whole
+// group as done; the dot inside it is the live state of the chat's open tab. Rules and storage: chats.js.
+const { UUID } = chats
+const CHATS_FILE = path.join(__dirname, 'chats.json')
+const CHATS_MAX = 3 // ongoing chats shown per group before "Show more"
+const RING = lucide('circle', 15), TICK = lucide('circle-check', 15), CHEV = lucide('chevron-down', 12), MORE = lucide('ellipsis', 13), INBOX = lucide('inbox', 15)
+let chatView = null // { load, paint, nameGroup, shown } while a project is in the sidebar
+const focusedChat = () => tabs.get(paneTab[focusedPane])?.chat ?? null
+
+// rows folded or unfolded against their default, remembered across restarts
+const FOLD_KEY = 'hub.chatFolds'
+const folds = (() => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) || []) } catch { return new Set() } })()
+function flipFold(key) {
+  folds.delete(key) || folds.add(key)
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folds])) } catch {}
+}
+
+function ago(when) {
+  const m = Math.max(0, (Date.now() - when) / 6e4)
+  if (m < 1) return tr('now')
+  if (m < 60) return tr('{n}m', { n: Math.floor(m) })
+  if (m < 1440) return tr('{n}h', { n: Math.floor(m / 60) })
+  if (m < 1440 * 60) return tr('{n}d', { n: Math.floor(m / 1440) })
+  return tr('{n}w', { n: Math.floor(m / 10080) })
+}
+
+function chatAction(icon, title, fn) {
+  const b = Object.assign(document.createElement('span'), { className: 'act', innerHTML: lucide(icon, 13), title })
+  b.onclick = e => { e.stopPropagation(); fn() }
+  return b
+}
+
+// menu under a row's ⋯ button: '-' is a line, a plain string a heading, else [icon, label, onclick, checked?]
+function rowMenu(anchorEl, items) {
+  if (menuEl?.anchor === anchorEl) return closeMenu()
+  closeMenu()
+  menuEl = Object.assign(document.createElement('div'), { className: 'sessmenu rowmenu', anchor: anchorEl })
+  for (const it of items) {
+    if (it === '-') { menuEl.insertAdjacentHTML('beforeend', '<div class="smsep"></div>'); continue }
+    if (typeof it === 'string') { menuEl.append(Object.assign(document.createElement('div'), { className: 'smhead', textContent: it })); continue }
+    const [icon, label, fn, checked] = it
+    const b = document.createElement('div')
+    b.className = 'smitem'
+    b.innerHTML = `${icon ? lucide(icon, 13) : ''}<span class="lbl">${esc(label)}</span>${checked ? lucide('check', 13) : ''}`
+    b.onclick = e => { e.stopPropagation(); closeMenu(); fn() }
+    menuEl.appendChild(b)
+  }
+  const r = anchorEl.getBoundingClientRect()
+  document.body.appendChild(menuEl)
+  menuEl.style.left = Math.max(8, r.right - menuEl.offsetWidth) + 'px'
+  menuEl.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - menuEl.offsetHeight - 8)) + 'px'
+}
+
+let undoEl = null
+function hideUndo() { clearTimeout(undoEl?.timer); undoEl?.remove(); undoEl = null }
+function showUndo(text, fn) {
+  hideUndo()
+  undoEl = Object.assign(document.createElement('div'), { className: 'undobar' })
+  undoEl.innerHTML = `<span>${esc(text)}</span><b>${tr('Undo')}</b>`
+  undoEl.lastChild.onclick = () => { hideUndo(); fn() }
+  undoEl.timer = setTimeout(hideUndo, 8000)
+  document.getElementById('sidefoot').before(undoEl)
+}
+
+function makeChatView(body, name, dir) {
+  let list = null // saved chats, null until first read
+  const full = new Set() // groups showing all their chats
+  let naming = null // inline name field, kept across repaints
+  let drag = null // { group } or { chat } being dragged
+  let spot = null // where it would land: { el, mark, drop }
+
+  const view = { shown: null, load, paint, nameGroup }
+
+  async function load() {
+    const got = await ipcRenderer.invoke('list-chats', dir)
+    if (chatView !== view) return
+    list = got
+    for (const t of tabs.values()) if (t.session && t.cwd === dir && list.some(c => c.id === t.session)) { t.chat = t.session; t.session = null }
+    const isNew = !chats.isStored(CHATS_FILE, dir)
+    const p = chats.loadProject(CHATS_FILE, dir)
+    const reopened = chats.reopenActive(p, list)
+    if (reopened) hideUndo() // it would put the old marks back
+    if (reopened || isNew) chats.saveProject(CHATS_FILE, dir, p)
+    paint()
+  }
+
+  // changes the project's groups or marks; with `undoText`, offers to put them back
+  function edit(fn, undoText) {
+    const p = chats.loadProject(CHATS_FILE, dir), before = structuredClone(p)
+    fn(p)
+    chats.saveProject(CHATS_FILE, dir, p)
+    hideUndo()
+    if (undoText) showUndo(tr(undoText), () => { chats.saveProject(CHATS_FILE, dir, before); chatView?.paint() })
+    paint()
+  }
+
+  const liveTabs = () => [...tabs].filter(([, t]) => t.chat && !t.dead && t.cwd === dir)
+  function openChatRow(c) {
+    const open = liveTabs().find(([, t]) => t.chat === c.id)
+    if (open) activate(open[0])
+    else openTab(name, dir, { group: name, chat: c.id, resume: true })
+  }
+
+  // name field for a new group (`then` gets its name) or, with `old`, a rename
+  function nameGroup(old = null, then = null) {
+    if (naming) return naming.focus()
+    const inp = Object.assign(document.createElement('input'), { className: 'newproj', placeholder: tr('Group name'), spellcheck: false, value: old || '' })
+    const close = () => { if (naming !== inp) return; naming = null; inp.remove(); paint() }
+    inp.onblur = close
+    inp.oninput = () => inp.classList.remove('bad')
+    inp.onkeydown = e => {
+      e.stopPropagation()
+      if (e.isComposing) return
+      if (e.key === 'Escape') return close()
+      if (e.key !== 'Enter') return
+      const to = inp.value.trim()
+      if (!to) return close()
+      const p = chats.loadProject(CHATS_FILE, dir)
+      if (!chats.nameGroup(p, to, old)) return inp.classList.add('bad') // taken
+      then?.(p, to)
+      chats.saveProject(CHATS_FILE, dir, p)
+      hideUndo() // it would bring the old name back
+      close()
+    }
+    naming = inp
+    const row = old != null && [...body.querySelectorAll('.chat.group')].find(el => el.dataset.group === old)
+    row ? row.replaceWith(inp) : body.prepend(inp)
+    inp.focus()
+    inp.select()
+  }
+
+  // ---------- drag groups into order, and chats within or between groups
+  function setSpot(to) {
+    spot?.el.classList.remove(spot.mark)
+    spot = to
+    spot?.el.classList.add(spot.mark)
+  }
+  function endDrag() { drag = null; setSpot(null); paint() }
+  function draggable(el, what, dim = el) {
+    el.draggable = true
+    el.ondragstart = e => {
+      drag = what
+      closeMenu()
+      dim.classList.add('dragging')
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('application/x-chat', '') // not text: an editor tab would insert that
+    }
+    el.ondragend = () => { if (drag) endDrag() }
+  }
+  // the first of `els` whose middle is below the cursor
+  const below = (els, y) => els.find(el => { const r = el.getBoundingClientRect(); return y < r.top + r.height / 2 })
+  function groupSpot(e) {
+    const boxes = [...body.querySelectorAll('.chatgroup.open')].filter(el => el.dataset.group && el.dataset.group !== drag.group)
+    if (!boxes.length) return null
+    const next = below(boxes, e.clientY)
+    return { el: next || boxes.at(-1), mark: next ? 'dropabove' : 'dropbelow', drop: () => edit(p => chats.moveGroup(p, drag.group, next?.dataset.group)) }
+  }
+  function chatSpot(e) {
+    const box = e.target.closest('.chatgroup.open'), id = drag.chat
+    if (!box) return null
+    const to = box.dataset.group || null, head = box.querySelector('.chat.group')
+    const rows = [...box.querySelectorAll('.chat[data-chat]')].filter(el => el.dataset.chat !== id)
+    if (!rows.length || head?.contains(e.target)) {
+      return box.ids.includes(id) ? null : { el: head || box, mark: 'dropinto', drop: () => edit(p => chats.moveChat(p, id, to), 'Chat moved') }
+    }
+    const next = below(rows, e.clientY), el = next || rows.at(-1)
+    const ids = box.ids.filter(x => x !== id)
+    ids.splice(ids.indexOf(el.dataset.chat) + (next ? 0 : 1), 0, id)
+    if (ids.join() === box.ids.join()) return null
+    return { el, mark: next ? 'dropabove' : 'dropbelow', drop: () => edit(p => chats.placeChat(p, id, to, ids), 'Chat moved') }
+  }
+  body.addEventListener('dragover', e => {
+    if (!drag) return
+    setSpot(drag.group ? groupSpot(e) : chatSpot(e))
+    if (spot) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
+  })
+  body.addEventListener('dragleave', e => { if (!body.contains(e.relatedTarget)) setSpot(null) })
+  body.addEventListener('drop', e => {
+    if (!drag || !spot) return
+    e.preventDefault()
+    const { drop } = spot
+    drop()
+    endDrag()
+  })
+
+  // circle + label + right-hand note + ⋯, shared by chats and groups
+  function row(cls, { icon, done, status, tip, onTick, label, chev, note, onClick, menu }) {
+    const el = document.createElement('div')
+    el.className = 'chat ' + cls + (done ? ' done' : '')
+    const ck = document.createElement('span')
+    ck.className = 'ck' + (onTick ? '' : ' fixed')
+    ck.innerHTML = icon || (done ? TICK : RING + TICK + `<i class="dot ${status || ''}"></i>`)
+    if (onTick) { ck.title = tip; ck.onclick = e => { e.stopPropagation(); onTick() } }
+    const nm = Object.assign(document.createElement('span'), { className: 'name', textContent: label, title: label })
+    const more = Object.assign(document.createElement('span'), { className: 'more', innerHTML: MORE })
+    more.onclick = e => { e.stopPropagation(); rowMenu(more, menu()) }
+    el.append(ck, nm)
+    if (chev != null) el.append(Object.assign(document.createElement('span'), { className: 'chev' + (chev ? '' : ' shut'), innerHTML: CHEV }))
+    el.append(Object.assign(document.createElement('span'), { className: 'when', textContent: note }), more)
+    el.onclick = onClick
+    el.oncontextmenu = e => { e.preventDefault(); rowMenu(more, menu()) }
+    return el
+  }
+  const quiet = (text, onClick, open = null) => {
+    const el = Object.assign(document.createElement('div'), { className: 'cquiet', textContent: text, onclick: onClick })
+    if (open != null) el.append(Object.assign(document.createElement('span'), { className: 'chev' + (open ? '' : ' shut'), innerHTML: CHEV }))
+    return el
+  }
+
+  function paint() {
+    if (!list || naming || drag) return // the field's blur and the end of the drag repaint
+    view.shown = focusedChat()
+    const p = chats.loadProject(CHATS_FILE, dir)
+    const live = new Map(liveTabs().map(([, t]) => [t.chat, t]))
+    // a new chat isn't saved until its first message
+    const fresh = [...live.keys()].filter(id => !list.some(c => c.id === id)).map(id => ({ id, title: tr('New chat'), when: Date.now(), prompted: 0 }))
+    const all = [...fresh, ...list]
+    const v = chats.arrange(p, all)
+    body.replaceChildren()
+
+    const chatRow = (c, done, lone = false) => {
+      const g = chats.groupOf(p, c.id)
+      const tick = () => edit(q => chats.setChatDone(q, c.id, !done), done ? null : g ? 'Chat marked as done' : 'Chat moved to Done')
+      const tip = tr(g?.done ? 'Reopen with its group' : done ? 'Mark as ongoing' : 'Mark as done')
+      const el = row((lone ? 'lone' : '') + (c.id === view.shown ? ' on' : ''), {
+        done, status: live.get(c.id)?.status, tip, onTick: tick, label: c.title, note: ago(c.when), onClick: () => openChatRow(c),
+        menu: () => [
+          ['circle-check', tip, tick], '-', tr('Move to group'),
+          ...v.open.map(o => [null, o.name, () => edit(q => chats.moveChat(q, c.id, o.name)), o.name === g?.name]),
+          [null, tr('Not grouped'), () => edit(q => chats.moveChat(q, c.id, null)), !g], '-',
+          ['folder-plus', tr('New group…'), () => nameGroup(null, (q, to) => chats.moveChat(q, c.id, to))]
+        ]
+      })
+      if (!done) { el.dataset.chat = c.id; draggable(el, { chat: c.id }) }
+      return el
+    }
+    const group = g => { // g.name null: chats in no group
+      const key = dir + '\n' + (g.name ?? '') + (g.done ? '\ndone' : ''), open = folds.has(key) === !!g.done
+      const states = open || g.done ? [] : g.chats.map(c => live.get(c.id)?.status)
+      const fold = () => { flipFold(key); paint() }
+      const finish = () => {
+        if (g.name == null) edit(q => { for (const c of g.chats) chats.setChatDone(q, c.id, true) }, 'Chats moved to Done')
+        else edit(q => chats.setGroupDone(q, g.name, !g.done), g.done ? null : 'Group moved to Done')
+      }
+      const tip = tr(g.name == null ? 'Mark all as done' : g.done ? 'Mark group as ongoing' : 'Mark group as done')
+      const newChat = () => {
+        const id = openTab(name, dir, { group: name }), chat = tabs.get(id).chat
+        if (chat && g.name != null) edit(q => chats.moveChat(q, chat, g.name))
+      }
+      const el = row('group', {
+        icon: g.name == null ? INBOX : null, done: g.done, status: ['attention', 'working'].find(s => states.includes(s)), tip,
+        onTick: g.name == null ? null : finish, label: g.name ?? tr('Not grouped'), chev: open, onClick: fold,
+        note: !g.done ? g.chats.length || '' : g.chats.length === 1 ? tr('1 chat') : tr('{n} chats', { n: g.chats.length }),
+        menu: () => [
+          ...(g.done ? [] : [['message-square-plus', tr(g.name == null ? 'New chat' : 'New chat in this group'), newChat]]),
+          ['circle-check', tip, finish],
+          ...(g.name == null ? [] : [
+            ['pencil', tr('Rename group'), () => nameGroup(g.name)],
+            ['folder-minus', tr('Remove group'), () => edit(q => chats.removeGroup(q, g.name), 'Group removed')]])
+        ]
+      })
+      el.dataset.group = g.name ?? ''
+      const box = document.createElement('div')
+      box.className = 'chatgroup' + (g.done ? '' : ' open')
+      box.dataset.group = g.name ?? ''
+      box.ids = g.chats.map(c => c.id)
+      if (!g.done && g.name != null) draggable(el, { group: g.name }, box)
+      box.append(el)
+      body.append(box)
+      if (!open) return
+      const cut = full.has(key) || g.chats.length <= CHATS_MAX + 1 ? g.chats : g.chats.slice(0, CHATS_MAX)
+      box.append(...cut.map(c => chatRow(c, !!g.done)))
+      if (cut.length < g.chats.length) box.append(quiet(tr('Show {n} more', { n: g.chats.length - cut.length }), () => { full.add(key); paint() }))
+      if (!g.ticked?.length) return
+      const tkey = key + '\nticked'
+      box.append(quiet(tr('{n} done', { n: g.ticked.length }), () => { flipFold(tkey); paint() }, folds.has(tkey)))
+      if (folds.has(tkey)) box.append(...g.ticked.map(c => chatRow(c, true)))
+    }
+
+    v.open.forEach(group)
+    if (v.loose.length) group({ name: null, chats: v.loose })
+    const finished = v.done.length + v.looseDone.length
+    if (!finished) {
+      if (!v.open.length && !v.loose.length) body.innerHTML = `<div class="bnone">${tr('No chats yet')}</div>`
+      return
+    }
+    const key = dir + '\n\ndone', open = folds.has(key)
+    if (body.childElementCount) body.append(Object.assign(document.createElement('div'), { className: 'chatsep' }))
+    const head = quiet(tr('Done'), () => { flipFold(key); paint() }, open)
+    head.classList.add('head')
+    head.append(Object.assign(document.createElement('span'), { className: 'when', textContent: finished }))
+    body.append(head)
+    if (!open) return
+    v.done.forEach(group)
+    const cut = full.has(key) ? v.looseDone : v.looseDone.slice(0, 10)
+    body.append(...cut.map(c => chatRow(c, true, true)))
+    if (cut.length < v.looseDone.length) body.append(quiet(tr('Show {n} more', { n: v.looseDone.length - cut.length }), () => { full.add(key); paint() }))
+  }
+
+  return view
+}
+
+
 // ---------- sidebar: project view ----------
 // While a project tab (claude or its ❯_ shell) is in the focused pane, the
 // sidebar swaps the project list for that project's hub brief + a file tree.
@@ -1538,8 +1862,13 @@ function syncSidebar() {
   const ctx = t && !t.pinned && t.cwd && CTXS.find(c => under(t.cwd, c.dir))
   const moved = !!ctx && ctx.dir !== currentCtx()?.dir
   if (moved) selectCtx(ctx)
-  if (key === sidebarKey && !moved) return
+  if (key === sidebarKey && !moved) {
+    if (chatView && chatView.shown !== focusedChat()) chatView.paint()
+    return
+  }
   sidebarKey = key
+  chatView = null
+  hideUndo()
   if (termEl) termEl.title = focusedProject
     ? 'Open a plain terminal in ' + focusedProject.name
     : 'Open a plain terminal in your home directory'
@@ -1703,9 +2032,15 @@ function renderProjectView(name, dir) {
     fill(body)
     return body
   }
+  const chatsBody = section('chats', tr('Chats'), () => {})
+  chatView = makeChatView(chatsBody, name, dir)
+  chatsBody.previousSibling.append(
+    chatAction('folder-plus', tr('New group'), () => { chatsBody.hidden = false; chatsBody.previousSibling.classList.remove('collapsed'); chatView.nameGroup() }),
+    chatAction('message-square-plus', tr('New chat'), () => openTab(name, dir, { group: name })))
+  chatView.load()
   const briefBody = section('brief', tr('Brief'), b => renderBrief(b, name))
   const treeBody = section('files', tr('Files'), b => renderTree(b, dir))
-  pvRefresh = () => { paintRun(); renderBrief(briefBody, name); renderTree(treeBody, dir) }
+  pvRefresh = () => { paintRun(); chatView?.load(); renderBrief(briefBody, name); renderTree(treeBody, dir) }
 }
 
 // ---------- first-run setup screen: folders, CLI, notifications → config.json, then a reload ----------

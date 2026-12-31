@@ -9,11 +9,11 @@ assert(long.length < 3100 && long.endsWith('The rest is on screen.'), long.slice
 
 const server = http.createServer((req, res) => {
   let b = ''; req.on('data', c => b += c); req.on('end', () => {
-    assert.deepEqual(JSON.parse(b), { tab: '7', event: 'stop', message: '', reply: 'All done.' })
+    assert.deepEqual(JSON.parse(b), { tab: '7', event: 'stop', message: '', reply: 'All done.', session: 'abc' })
     res.end(); server.close(); console.log('ok')
   })
 }).listen(0, '127.0.0.1', () => {
   execFile(__dirname + '/hub-notify.sh', ['stop'], {
     env: { ...process.env, CLAUDE_HUB_TAB: '7', CLAUDE_HUB_PORT: String(server.address().port) },
-  }).stdin.end(JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'All done.' }))
+  }).stdin.end(JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'All done.', session_id: 'abc' }))
 })

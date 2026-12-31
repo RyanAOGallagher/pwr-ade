@@ -108,7 +108,7 @@ function paintHarnessRow() {
   document.documentElement.dataset.harness = harness
   if (appNameEl) appNameEl.innerHTML = 'PWR<span>-ADE</span>'
   if (!harnessRow) return
-  harnessRow.innerHTML = lucide((HARNESSES[harness] || HARNESSES.claude).icon, 13) + harnessName()
+  harnessRow.innerHTML = lucide((HARNESSES[harness] || HARNESSES.claude).icon, 13) + `<span class="lbl">${harnessName()}</span>`
   harnessRow.title = tr('New and resumed sessions run {cli}. Click to switch CLI. Running tabs keep their own CLI.', { cli: harnessName() })
 }
 
@@ -235,25 +235,30 @@ function refillPanes(ok = id => tabs.has(id)) {
   focusedPane = Math.min(focusedPane, paneTab.length - 1)
 }
 
-// drag the divider before `pane`: resizes it and the pane before it (pointer events off so a webview doesn't eat the drag)
-function dragDivider(e, pane) {
+// calls `move` until the mouse button is up (pointer events off so a webview doesn't eat the drag)
+function trackMouse(e, move, done) {
   e.preventDefault()
   for (const t of tabs.values()) t.holder.style.pointerEvents = 'none'
+  const up = () => {
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+    for (const t of tabs.values()) t.holder.style.pointerEvents = ''
+    done?.()
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+
+// drag the divider before `pane`: resizes it and the pane before it
+function dragDivider(e, pane) {
   const start = sizes.slice(0, pane - 1).reduce((a, b) => a + b, 0), both = sizes[pane - 1] + sizes[pane], min = 0.08
-  const move = ev => {
+  trackMouse(e, ev => {
     const r = terms.getBoundingClientRect()
     const at = dir === 'row' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height
     sizes[pane - 1] = Math.min(both - min, Math.max(min, at - start))
     sizes[pane] = both - sizes[pane - 1]
     applyLayout()
-  }
-  const up = () => {
-    window.removeEventListener('mousemove', move)
-    window.removeEventListener('mouseup', up)
-    for (const t of tabs.values()) t.holder.style.pointerEvents = ''
-  }
-  window.addEventListener('mousemove', move)
-  window.addEventListener('mouseup', up)
+  })
 }
 
 // split button (in the toolbar capsule): cycles single → side by side → top/bottom (dragging a tab adds more panes)
@@ -1011,7 +1016,7 @@ function placeLights() {
   if (y !== lightsY) ipcRenderer.send('lights', { x: LIGHTS.x, y: lightsY = y })
 }
 placeLights()
-window.addEventListener('resize', () => { placeLights(); applyLayout() }) // zooming fires resize too
+window.addEventListener('resize', () => { placeLights(); applyLayout(); placeThumb() }) // zooming fires resize too
 
 // ---------- sidebar ----------
 
@@ -1020,6 +1025,34 @@ function toggleSidebar() {
   document.body.classList.toggle('nosidebar')
   applyLayout()
   placeThumb() // can't be measured while hidden
+}
+
+// drag the sidebar's right edge to resize it, double-click for the default width; the CSS keeps it within limits
+const SIDE_KEY = 'hub.sideWidth'
+const sidebar = document.getElementById('sidebar'), sideGrip = document.getElementById('sidegrip')
+function setSideWidth(px) {
+  if (px) document.documentElement.style.setProperty('--side', px + 'px')
+  else document.documentElement.style.removeProperty('--side')
+}
+try { setSideWidth(parseFloat(localStorage.getItem(SIDE_KEY))) } catch {}
+sideGrip.onmousedown = e => {
+  if (e.button) return
+  closeMenu()
+  const off = sidebar.offsetWidth - e.clientX
+  let moved = false
+  document.body.classList.add('sizing')
+  trackMouse(e, ev => { moved = true; setSideWidth(ev.clientX + off); applyLayout(); placeThumb() }, () => {
+    document.body.classList.remove('sizing')
+    if (!moved) return
+    setSideWidth(sidebar.offsetWidth) // not past the limits, or dragging back would lag
+    try { localStorage.setItem(SIDE_KEY, sidebar.offsetWidth) } catch {}
+  })
+}
+sideGrip.ondblclick = () => {
+  setSideWidth(null)
+  try { localStorage.removeItem(SIDE_KEY) } catch {}
+  applyLayout()
+  placeThumb()
 }
 
 // Clicking a project asks resume-vs-new via a tiny popover anchored to the row
@@ -1792,7 +1825,7 @@ async function init() {
   const foot = document.getElementById('sidefoot')
   const newEl = document.createElement('span')
   newEl.className = 'footbtn new'
-  newEl.innerHTML = lucide('plus', 13) + tr('New')
+  newEl.innerHTML = lucide('plus', 13) + `<span class="lbl">${tr('New')}</span>`
   newEl.title = tr('New terminal or browser tab')
   newEl.onclick = () => menuEl?.anchor === newEl ? closeMenu() : newMenu(newEl)
   appNameEl = Object.assign(document.createElement('div'), { className: 'appname' })

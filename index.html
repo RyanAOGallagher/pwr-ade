@@ -53,13 +53,18 @@
     }
     #sidebar {
       position: relative;
-      width: 248px; flex-shrink: 0; display: flex; flex-direction: column;
+      width: clamp(220px, var(--side, 248px), 50vw); flex-shrink: 0; display: flex; flex-direction: column;
       padding: 48px 10px 10px; /* top: room for the traffic lights */
       background: var(--glass); border: 1px solid var(--glass-line); border-radius: 18px;
       box-shadow: var(--glass-hi), var(--glass-drop);
       backdrop-filter: blur(40px) saturate(180%);
       -webkit-app-region: drag;
     }
+    #sidegrip { position: absolute; z-index: 5; top: 0; bottom: 0; right: -10px; width: 8px; border-radius: 4px; cursor: col-resize; -webkit-app-region: no-drag; }
+    :root[data-theme='classic'] #sidegrip { right: -4px; border-radius: 0; }
+    #sidegrip:hover, body.sizing #sidegrip { background: rgba(127,127,137,.4); }
+    body.sizing { cursor: col-resize; }
+    body.sizing .railthumb { transition: none; }
     body.nosidebar #sidebar { display: none; }
     body.nosidebar #tabrow { padding-left: var(--lights); } /* the traffic lights now sit over the tab row */
     :root[data-theme='classic'] body.nosidebar #tabrow { padding-left: calc(var(--lights) + 8px); }
@@ -130,10 +135,12 @@
       display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px;
       font-size: 12.5px; color: var(--tx2); cursor: pointer;
     }
-    .footbtn svg { stroke: currentColor; }
+    .footbtn svg { stroke: currentColor; flex-shrink: 0; }
+    .footbtn .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .footbtn.new { min-width: 0; }
     .footbtn:hover { background: rgba(255,255,255,.08); color: #fff; }
-    .footbtn.harness { margin-left: auto; color: var(--accent); }
-    .footbtn.gear { padding: 5px 6px; color: var(--tx3); }
+    .footbtn.harness { margin-left: auto; color: var(--accent); min-width: 0; flex-shrink: 100000; } /* its label gives way first; any less and "New" loses a subpixel and gets a "…" */
+    .footbtn.gear { padding: 5px 6px; color: var(--tx3); flex-shrink: 0; }
     .smhead { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tx3); }
     .smitem .check { width: 13px; display: inline-flex; }
     .proj {
@@ -605,6 +612,7 @@
     <div id="rail"></div>
     <div id="projlist"></div>
     <div id="sidefoot"></div>
+    <div id="sidegrip"></div>
   </div>
   <div id="main">
     <div id="tabrow"><div id="tabbar"></div></div>
